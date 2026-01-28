@@ -73,10 +73,39 @@ async function extractITunesMetadata(zip, onStatus) {
 
   if (!parsed || typeof parsed !== "object") return {};
 
-  const softwareVersionExternalId =
-    parsed.SoftwareVersionExternalIdentifier != null
-      ? String(parsed.SoftwareVersionExternalIdentifier)
-      : undefined;
+  // Try several known/likely key names, then fall back to a fuzzy search
+  const candidateKeys = [
+    "SoftwareVersionExternalIdentifier",
+    "ExternalVersionSoftwareIdentifier",
+    "ExternalVersionIdentifier",
+  ];
+
+  let softwareVersionExternalId;
+
+  for (const key of candidateKeys) {
+    if (parsed[key] != null) {
+      softwareVersionExternalId = String(parsed[key]);
+      break;
+    }
+  }
+
+  if (!softwareVersionExternalId) {
+    // Fuzzy search: look for any key that contains
+    // "external", "version", and "identifier" (case-insensitive)
+    const lowerKeys = Object.keys(parsed);
+    for (const key of lowerKeys) {
+      const lower = key.toLowerCase();
+      if (
+        lower.includes("external") &&
+        lower.includes("version") &&
+        lower.includes("identifier") &&
+        parsed[key] != null
+      ) {
+        softwareVersionExternalId = String(parsed[key]);
+        break;
+      }
+    }
+  }
 
   return {
     softwareVersionExternalId,
