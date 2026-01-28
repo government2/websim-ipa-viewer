@@ -1,0 +1,136 @@
+import JSZip from "jszip";
+import bplist from "bplist-parser";
+import plist from "plist";
+
+/**
+ * Load and inspect an IPA file.
+ * @param {File|Blob} file
+ * @param {(msg: string) => void} onStatus
+ * @returns {Promise<{info: object, entries: Array}>}
+ */
+export async function loadIpa(file, onStatus = () => {}) {
+  onStatus("Unzipping…");
+
+  const arrayBuffer = await file.arrayBuffer();
+  const zip = await JSZip.loadAsync(arrayBuffer);
+
+  const entries = [];
+  zip.forEach((relativePath, zipEntry) => {
+    entries.push({
+      name: relativePath,
+      dir: zipEntry.dir,
+      size: zipEntry._data ? zipEntry._data.uncompressedSize : zipEntry._data,
+    });
+  });
+
+  const info = await extractInfoPlist(zip, onStatus);
+  return { info, entries };
+}
+
+async function extractInfoPlist(zip, onStatus) {
+  // Typical path: Payload/<AppName>.app/Info.plist
+  const candidates = Object.keys(zip.files).filter((name) =>
+    name.match(/^Payload\/[^/]+\.app\/Info\.plist$/)
+  );
+
+  if (!candidates.length) {
+    onStatus("Info.plist not found in Payload");
+    return { rawPlistFound: false };
+  }
+
+  const plistPath = candidates[0];
+  onStatus("Reading Info.plist…");
+
+  const entry = zip.file(plistPath);
+  if (!entry) {
+    onStatus("Info.plist entry missing");
+    return { rawPlistFound: false };
+  }
+
+  let raw;
+  let parsed;
+  try {
+    const uint8 = await entry.async("uint8array");
+    raw = uint8;
+
+    // Detect binary plist: starts with "bplist"
+    const isBinary =
+      uint8.length >= 6 &&
+      uint8[0] === 0x62 &&
+      uint8[1] === 0x70 &&
+      uint8[2] === 0x6c &&
+      uint8[3] === 0x69 &&
+      uint8[4] === 0x73 &&
+      uint8[5] === 0x74;
+
+    if (isBinary) {
+      parsed = (await bplist.parseBuffer(Buffer.from(uint8)))[0];
+    } else {
+      const text = new TextDecoder("utf-8").decode(uint8);
+      parsed = plist.parse(text);
+    }
+  } catch (err) {
+    console.error("Failed to parse Info.plist", err);
+    onStatus("Unable to parse Info.plist");
+    return { rawPlistFound: true };
+  }
+
+  const info = normalizeInfo(parsed);
+  return { ...info, rawPlistFound: true };
+}
+
+function normalizeInfo(plistObj) {
+  if (!plistObj || typeof plistObj !== "object") return {};
+
+  const bundleId = plistObj.CFBundleIdentifier;
+  const version =
+    plistObj.CFBundleShortVersionString || plistObj.CFBundleVersion;
+  const build = plistObj.CFBundleVersion;
+  const minOS = plistObj.MinimumOSVersion;
+
+  // Device family: numbers mapped to human-readable
+  const deviceFamily = plistObj.UIDeviceFamily;
+  let devices = "";
+  if (Array.isArray(deviceFamily)) {
+    const labels = {
+      1: "iPhone",
+      2: "iPad",
+      3: "Apple TV",
+      4: "Apple Watch",
+    };
+    devices = deviceFamily
+      .map((n) => labels[n] || String(n))
+      .join(", ");
+  }
+
+  const displayName =
+    plistObj.CFBundleDisplayName ||
+    plistObj.CFBundleName ||
+    plistObj.CFBundleExecutable;
+
+  return {
+    bundleId,
+    version,
+    build,
+    minOS,
+    devices,
+    displayName,
+    bundleName: plistObj.CFBundleName,
+    raw: plistObj,
+  };
+}
+
+// Polyfill Buffer needed by bplist-parser in browser
+// (bplist-parser uses Buffer API; we can shim minimal support via Uint8Array)
+const globalObj =
+  typeof globalThis !== "undefined"
+    ? globalThis
+    : typeof window !== "undefined"
+    ? window
+    : typeof global !== "undefined"
+    ? global
+    : {};
+
+if (typeof globalObj.Buffer === "undefined") {
+  globalObj.Buffer = Uint8Array;
+}
