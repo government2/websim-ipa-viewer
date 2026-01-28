@@ -1,4 +1,5 @@
 import { loadIpa } from "./ipaViewer.js";
+import plist from "plist";
 
 const fileInput = document.getElementById("fileInput");
 const fileNameEl = document.getElementById("fileName");
@@ -6,6 +7,7 @@ const statusEl = document.getElementById("status");
 
 const bundleIdEl = document.getElementById("bundleId");
 const bundleNameEl = document.getElementById("bundleName");
+const bundleNameInputEl = document.getElementById("bundleNameInput");
 const versionEl = document.getElementById("version");
 const buildEl = document.getElementById("build");
 const minIosEl = document.getElementById("minIos");
@@ -26,10 +28,16 @@ let allEntries = [];
 let currentZip = null;
 let modifyMode = false;
 let currentFileName = "";
+let currentInfo = null;
 
 function resetView() {
   bundleIdEl.textContent = "—";
   bundleNameEl.textContent = "—";
+  if (bundleNameInputEl) {
+    bundleNameInputEl.value = "";
+    bundleNameInputEl.style.display = "none";
+    bundleNameEl.style.display = "";
+  }
   versionEl.textContent = "—";
   buildEl.textContent = "—";
   minIosEl.textContent = "—";
@@ -43,6 +51,7 @@ function resetView() {
   currentZip = null;
   modifyMode = false;
   currentFileName = "";
+  currentInfo = null;
   if (showPlistsOnlyEl) {
     showPlistsOnlyEl.checked = false;
   }
@@ -84,8 +93,12 @@ function guessType(path) {
 
 function updateInfoPanel(info) {
   bundleIdEl.textContent = info.bundleId || "—";
-  bundleNameEl.textContent =
+  const name =
     info.displayName || info.bundleName || info.bundleId || "—";
+  bundleNameEl.textContent = name;
+  if (bundleNameInputEl) {
+    bundleNameInputEl.value = name === "—" ? "" : name;
+  }
   versionEl.textContent = info.version || "—";
   buildEl.textContent = info.build || "—";
   softwareVersionExternalIdEl.textContent =
@@ -234,6 +247,54 @@ if (showCafOnlyEl) {
   });
 }
 
+function applyAppNameVisibility() {
+  if (!bundleNameInputEl) return;
+  if (modifyMode) {
+    bundleNameEl.style.display = "none";
+    bundleNameInputEl.style.display = "";
+  } else {
+    bundleNameEl.style.display = "";
+    bundleNameInputEl.style.display = "none";
+  }
+}
+
+async function updateAppNameInPlist(newName) {
+  if (!currentZip || !currentInfo || !currentInfo.infoPlistPath || !currentInfo.raw) return;
+  const trimmed = newName.trim();
+  if (!trimmed) return;
+
+  const plistObj = { ...currentInfo.raw };
+  plistObj.CFBundleDisplayName = trimmed;
+  if (!plistObj.CFBundleName) {
+    plistObj.CFBundleName = trimmed;
+  }
+
+  const xml = plist.build(plistObj);
+  currentZip.file(currentInfo.infoPlistPath, xml);
+
+  currentInfo.displayName = trimmed;
+  currentInfo.bundleName = trimmed;
+  currentInfo.raw = plistObj;
+  updateInfoPanel(currentInfo);
+}
+
+if (bundleNameInputEl) {
+  bundleNameInputEl.addEventListener("blur", () => {
+    const val = bundleNameInputEl.value;
+    if (!val) return;
+    updateAppNameInPlist(val);
+  });
+  bundleNameInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const val = bundleNameInputEl.value;
+      if (!val) return;
+      updateAppNameInPlist(val);
+      bundleNameInputEl.blur();
+    }
+  });
+}
+
 if (modifyToggleEl) {
   modifyToggleEl.addEventListener("click", () => {
     if (!currentZip) return;
@@ -251,6 +312,7 @@ if (modifyToggleEl) {
         downloadBtnEl.style.display = "none";
       }
     }
+    applyAppNameVisibility();
     applyFilterAndRender();
   });
 }
@@ -299,7 +361,9 @@ fileInput.addEventListener("change", async (event) => {
       statusEl.textContent = message;
     });
 
-    updateInfoPanel(info || {});
+    currentInfo = info || null;
+    updateInfoPanel(currentInfo || {});
+    applyAppNameVisibility();
     allEntries = entries || [];
     currentZip = zip || null;
     applyFilterAndRender();

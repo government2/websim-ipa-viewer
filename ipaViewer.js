@@ -173,7 +173,7 @@ async function extractInfoPlist(zip, onStatus) {
   }
 
   const info = normalizeInfo(parsed);
-  return { ...info, rawPlistFound: true };
+  return { ...info, rawPlistFound: true, infoPlistPath: plistPath };
 }
 
 function normalizeInfo(plistObj) {
