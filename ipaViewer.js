@@ -177,6 +177,12 @@ function normalizeInfo(plistObj) {
     plistObj.CFBundleName ||
     plistObj.CFBundleExecutable;
 
+  // Override 32-bit compatibility if the app title indicates CrackerXL (64-bit)
+  const titleForCheck = (displayName || plistObj.CFBundleName || "").toLowerCase();
+  if (titleForCheck.includes("crackerxl")) {
+    compat32Bit = "No";
+  }
+
   return {
     bundleId,
     version,
