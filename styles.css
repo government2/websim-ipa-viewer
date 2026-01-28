@@ -123,6 +123,18 @@ body {
   gap: 8px;
 }
 
+.files-header-left {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.files-header-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .files-title {
   font-size: 13px;
   font-weight: 600;
@@ -140,6 +152,30 @@ body {
   font-size: 11px;
   opacity: 0.8;
   cursor: pointer;
+}
+
+.chip-button {
+  border: none;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 500;
+  background: #2a2a2a;
+  color: #f5f5f5;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chip-button.primary {
+  background: #f5f5f5;
+  color: #111111;
+}
+
+.chip-button.active {
+  background: #f5f5f5;
+  color: #111111;
 }
 
 .plists-toggle input {
@@ -164,6 +200,10 @@ body {
   color: #f5f5f5;
 }
 
+.file-row.modify-mode {
+  padding: 2px 4px;
+}
+
 .file-row:nth-child(odd) {
   background: rgba(255, 255, 255, 0.02);
 }
@@ -174,6 +214,22 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.file-actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.file-action-button {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 6px;
+  font-size: 10px;
+  background: #2a2a2a;
+  color: #f5f5f5;
+  cursor: pointer;
 }
 
 .file-size {
@@ -196,6 +252,14 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.bottom-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
 }
 
 /* Scrollbar styling (mobile-safe but subtle) */

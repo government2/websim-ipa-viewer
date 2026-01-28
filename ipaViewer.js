@@ -20,13 +20,16 @@ export async function loadIpa(file, onStatus = () => {}) {
     entries.push({
       name: relativePath,
       dir: zipEntry.dir,
-      size: zipEntry._data ? zipEntry._data.uncompressedSize : zipEntry._data,
+      size:
+        zipEntry._data && typeof zipEntry._data.uncompressedSize === "number"
+          ? zipEntry._data.uncompressedSize
+          : undefined,
     });
   });
 
   const info = await extractInfoPlist(zip, onStatus);
   const itunes = await extractITunesMetadata(zip, onStatus);
-  return { info: { ...(info || {}), ...(itunes || {}) }, entries };
+  return { info: { ...(info || {}), ...(itunes || {}) }, entries, zip };
 }
 
 async function extractITunesMetadata(zip, onStatus) {

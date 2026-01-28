@@ -15,11 +15,16 @@ const softwareVersionExternalIdEl = document.getElementById(
   "softwareVersionExternalId"
 );
 const showPlistsOnlyEl = document.getElementById("showPlistsOnly");
+const modifyToggleEl = document.getElementById("modifyToggle");
+const downloadBtnEl = document.getElementById("downloadBtn");
 
 const filesListEl = document.getElementById("filesList");
 const fileCountEl = document.getElementById("fileCount");
 
 let allEntries = [];
+let currentZip = null;
+let modifyMode = false;
+let currentFileName = "";
 
 function resetView() {
   bundleIdEl.textContent = "—";
@@ -34,8 +39,18 @@ function resetView() {
   filesListEl.innerHTML = "";
   fileCountEl.textContent = "";
   statusEl.textContent = "";
+  currentZip = null;
+  modifyMode = false;
+  currentFileName = "";
   if (showPlistsOnlyEl) {
     showPlistsOnlyEl.checked = false;
+  }
+  if (modifyToggleEl) {
+    modifyToggleEl.classList.remove("active");
+    modifyToggleEl.textContent = "Modify";
+  }
+  if (downloadBtnEl) {
+    downloadBtnEl.style.display = "none";
   }
 }
 
@@ -90,6 +105,9 @@ function renderFiles(entries) {
   for (const e of entries) {
     const row = document.createElement("div");
     row.className = "file-row";
+    if (modifyMode) {
+      row.classList.add("modify-mode");
+    }
 
     const pathEl = document.createElement("div");
     pathEl.className = "file-path";
@@ -106,21 +124,145 @@ function renderFiles(entries) {
     row.appendChild(pathEl);
     row.appendChild(typeEl);
     row.appendChild(sizeEl);
+
+    if (modifyMode && currentZip && !e.dir) {
+      const actionsEl = document.createElement("div");
+      actionsEl.className = "file-actions";
+
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "file-action-button";
+      deleteBtn.textContent = "Delete";
+      deleteBtn.addEventListener("click", () => {
+        if (!currentZip) return;
+        currentZip.remove(e.name);
+        refreshEntriesFromZip();
+      });
+
+      const replaceInput = document.createElement("input");
+      replaceInput.type = "file";
+      replaceInput.style.display = "none";
+      replaceInput.addEventListener("change", async (ev) => {
+        const file = ev.target.files && ev.target.files[0];
+        if (!file || !currentZip) return;
+        const buf = await file.arrayBuffer();
+        currentZip.file(e.name, new Uint8Array(buf));
+        refreshEntriesFromZip();
+        replaceInput.value = "";
+      });
+
+      const replaceBtn = document.createElement("button");
+      replaceBtn.type = "button";
+      replaceBtn.className = "file-action-button";
+      replaceBtn.textContent = "Replace";
+      replaceBtn.addEventListener("click", () => {
+        replaceInput.click();
+      });
+
+      const renameBtn = document.createElement("button");
+      renameBtn.type = "button";
+      renameBtn.className = "file-action-button";
+      renameBtn.textContent = "Rename";
+      renameBtn.addEventListener("click", async () => {
+        if (!currentZip) return;
+        const newName = window.prompt("New file name", e.name);
+        if (!newName || newName === e.name) return;
+        const oldEntry = currentZip.file(e.name);
+        if (!oldEntry) return;
+        const data = await oldEntry.async("uint8array");
+        currentZip.file(newName, data);
+        currentZip.remove(e.name);
+        refreshEntriesFromZip();
+      });
+
+      actionsEl.appendChild(deleteBtn);
+      actionsEl.appendChild(replaceBtn);
+      actionsEl.appendChild(renameBtn);
+      actionsEl.appendChild(replaceInput);
+
+      row.appendChild(actionsEl);
+    }
+
     filesListEl.appendChild(row);
   }
 }
 
 function applyFilterAndRender() {
-  const entriesToShow = showPlistsOnlyEl && showPlistsOnlyEl.checked
-    ? allEntries.filter((e) => /\.plist$/i.test(e.name))
-    : allEntries;
+  const entriesToShow =
+    showPlistsOnlyEl && showPlistsOnlyEl.checked
+      ? allEntries.filter((e) => /\.plist$/i.test(e.name))
+      : allEntries;
 
   renderFiles(entriesToShow);
+}
+
+function refreshEntriesFromZip() {
+  if (!currentZip) return;
+  const entries = [];
+  currentZip.forEach((relativePath, zipEntry) => {
+    entries.push({
+      name: relativePath,
+      dir: zipEntry.dir,
+      size:
+        zipEntry._data && typeof zipEntry._data.uncompressedSize === "number"
+          ? zipEntry._data.uncompressedSize
+          : undefined,
+    });
+  });
+  allEntries = entries;
+  applyFilterAndRender();
 }
 
 if (showPlistsOnlyEl) {
   showPlistsOnlyEl.addEventListener("change", () => {
     applyFilterAndRender();
+  });
+}
+
+if (modifyToggleEl) {
+  modifyToggleEl.addEventListener("click", () => {
+    if (!currentZip) return;
+    modifyMode = !modifyMode;
+    if (modifyMode) {
+      modifyToggleEl.classList.add("active");
+      modifyToggleEl.textContent = "Done";
+      if (downloadBtnEl) {
+        downloadBtnEl.style.display = "inline-flex";
+      }
+    } else {
+      modifyToggleEl.classList.remove("active");
+      modifyToggleEl.textContent = "Modify";
+      if (downloadBtnEl) {
+        downloadBtnEl.style.display = "none";
+      }
+    }
+    applyFilterAndRender();
+  });
+}
+
+if (downloadBtnEl) {
+  downloadBtnEl.addEventListener("click", async () => {
+    if (!currentZip) return;
+    statusEl.textContent = "Building modified IPA…";
+    try {
+      const blob = await currentZip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      const baseName =
+        currentFileName && currentFileName.toLowerCase().endsWith(".ipa")
+          ? currentFileName
+          : (currentFileName || "modified") + ".ipa";
+      a.download = baseName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      statusEl.textContent = "Modified IPA downloaded";
+    } catch (e) {
+      console.error(e);
+      statusEl.textContent = "Failed to build modified IPA";
+    }
   });
 }
 
@@ -133,16 +275,18 @@ fileInput.addEventListener("change", async (event) => {
     return;
   }
 
+  currentFileName = file.name;
   fileNameEl.textContent = file.name;
   statusEl.textContent = "Reading IPA…";
 
   try {
-    const { info, entries } = await loadIpa(file, (message) => {
+    const { info, entries, zip } = await loadIpa(file, (message) => {
       statusEl.textContent = message;
     });
 
     updateInfoPanel(info || {});
     allEntries = entries || [];
+    currentZip = zip || null;
     applyFilterAndRender();
     statusEl.textContent =
       info && info.rawPlistFound

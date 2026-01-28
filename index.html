@@ -64,18 +64,35 @@
 
       <section class="files-panel">
         <div class="files-header">
-          <span class="files-title">Contents</span>
-          <span id="fileCount" class="files-count"></span>
-          <label class="plists-toggle">
-            <input id="showPlistsOnly" type="checkbox" />
-            <span>Show Plists Only</span>
-          </label>
+          <div class="files-header-left">
+            <span class="files-title">Contents</span>
+            <span id="fileCount" class="files-count"></span>
+          </div>
+          <div class="files-header-right">
+            <button id="modifyToggle" class="chip-button" type="button">
+              Modify
+            </button>
+            <label class="plists-toggle">
+              <input id="showPlistsOnly" type="checkbox" />
+              <span>Show Plists Only</span>
+            </label>
+          </div>
         </div>
         <div id="filesList" class="files-list"></div>
       </section>
     </div>
 
-    <div id="status" class="status"></div>
+    <div class="bottom-bar">
+      <div id="status" class="status"></div>
+      <button
+        id="downloadBtn"
+        class="chip-button primary"
+        type="button"
+        style="display: none"
+      >
+        Download
+      </button>
+    </div>
   </div>
 
   <script type="module" src="./main.js"></script>
