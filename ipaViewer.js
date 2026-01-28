@@ -159,6 +159,11 @@ function normalizeInfo(plistObj) {
       .join(", ");
   }
 
+  const displayName =
+    plistObj.CFBundleDisplayName ||
+    plistObj.CFBundleName ||
+    plistObj.CFBundleExecutable;
+
   // Derive 32-bit compatibility from minimum OS
   let compat32Bit;
   if (typeof minOS === "string") {
@@ -172,12 +177,7 @@ function normalizeInfo(plistObj) {
     }
   }
 
-  const displayName =
-    plistObj.CFBundleDisplayName ||
-    plistObj.CFBundleName ||
-    plistObj.CFBundleExecutable;
-
-  // Override 32-bit compatibility if the app title indicates CrackerXL (64-bit)
+  // If the title indicates CrackerXL, force 32-bit compatibility to "No"
   const titleForCheck = (displayName || plistObj.CFBundleName || "").toLowerCase();
   if (titleForCheck.includes("crackerxl")) {
     compat32Bit = "No";
