@@ -13,9 +13,12 @@ const devicesEl = document.getElementById("devices");
 const softwareVersionExternalIdEl = document.getElementById(
   "softwareVersionExternalId"
 );
+const showPlistsOnlyEl = document.getElementById("showPlistsOnly");
 
 const filesListEl = document.getElementById("filesList");
 const fileCountEl = document.getElementById("fileCount");
+
+let allEntries = [];
 
 function resetView() {
   bundleIdEl.textContent = "—";
@@ -25,9 +28,13 @@ function resetView() {
   minIosEl.textContent = "—";
   devicesEl.textContent = "—";
   softwareVersionExternalIdEl.textContent = "—";
+  allEntries = [];
   filesListEl.innerHTML = "";
   fileCountEl.textContent = "";
   statusEl.textContent = "";
+  if (showPlistsOnlyEl) {
+    showPlistsOnlyEl.checked = false;
+  }
 }
 
 function formatSize(bytes) {
@@ -100,6 +107,20 @@ function renderFiles(entries) {
   }
 }
 
+function applyFilterAndRender() {
+  const entriesToShow = showPlistsOnlyEl && showPlistsOnlyEl.checked
+    ? allEntries.filter((e) => /\.plist$/i.test(e.name))
+    : allEntries;
+
+  renderFiles(entriesToShow);
+}
+
+if (showPlistsOnlyEl) {
+  showPlistsOnlyEl.addEventListener("change", () => {
+    applyFilterAndRender();
+  });
+}
+
 fileInput.addEventListener("change", async (event) => {
   const file = event.target.files && event.target.files[0];
   resetView();
@@ -118,7 +139,8 @@ fileInput.addEventListener("change", async (event) => {
     });
 
     updateInfoPanel(info || {});
-    renderFiles(entries || []);
+    allEntries = entries || [];
+    applyFilterAndRender();
     statusEl.textContent =
       info && info.rawPlistFound
         ? "Info.plist parsed"
