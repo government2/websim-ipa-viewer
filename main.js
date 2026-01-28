@@ -43,6 +43,11 @@ function resetView() {
   versionEl.textContent = "—";
   buildEl.textContent = "—";
   minIosEl.textContent = "—";
+  if (minIosInputEl) {
+    minIosInputEl.value = "";
+    minIosInputEl.style.display = "none";
+    minIosEl.style.display = "";
+  }
   devicesEl.textContent = "—";
   compat32bitEl.textContent = "—";
   softwareVersionExternalIdEl.textContent = "—";
@@ -262,14 +267,27 @@ if (showPngOnlyEl) {
   });
 }
 
-function applyAppNameVisibility() {
-  if (!bundleNameInputEl) return;
-  if (modifyMode) {
-    bundleNameEl.style.display = "none";
-    bundleNameInputEl.style.display = "";
-  } else {
-    bundleNameEl.style.display = "";
-    bundleNameInputEl.style.display = "none";
+function applyEditableFieldsVisibility() {
+  // App Name
+  if (bundleNameInputEl) {
+    if (modifyMode) {
+      bundleNameEl.style.display = "none";
+      bundleNameInputEl.style.display = "";
+    } else {
+      bundleNameEl.style.display = "";
+      bundleNameInputEl.style.display = "none";
+    }
+  }
+
+  // Minimum iOS
+  if (minIosInputEl) {
+    if (modifyMode) {
+      minIosEl.style.display = "none";
+      minIosInputEl.style.display = "";
+    } else {
+      minIosEl.style.display = "";
+      minIosInputEl.style.display = "none";
+    }
   }
 }
 
@@ -310,6 +328,61 @@ if (bundleNameInputEl) {
   });
 }
 
+// Update Minimum iOS in Info.plist and recompute 32-bit compatibility
+async function updateMinIosInPlist(newMinIos) {
+  if (!currentZip || !currentInfo || !currentInfo.infoPlistPath || !currentInfo.raw) return;
+  const trimmed = newMinIos.trim();
+  if (!trimmed) return;
+
+  const plistObj = { ...currentInfo.raw };
+  plistObj.MinimumOSVersion = trimmed;
+
+  // Recalculate 32-bit compatibility based on new MinimumOSVersion
+  let compat32Bit;
+  const minOsNum = parseFloat(trimmed);
+  if (!Number.isNaN(minOsNum)) {
+    if (minOsNum >= 11) {
+      compat32Bit = "No";
+    } else {
+      compat32Bit = "Yes (likely)";
+    }
+  }
+
+  const displayName =
+    plistObj.CFBundleDisplayName ||
+    plistObj.CFBundleName ||
+    plistObj.CFBundleExecutable;
+
+  if (typeof displayName === "string" && displayName.includes("CrackerXI")) {
+    compat32Bit = "No";
+  }
+
+  const xml = plist.build(plistObj);
+  currentZip.file(currentInfo.infoPlistPath, xml);
+
+  currentInfo.minOS = trimmed;
+  currentInfo.compat32Bit = compat32Bit;
+  currentInfo.raw = plistObj;
+  updateInfoPanel(currentInfo);
+}
+
+if (minIosInputEl) {
+  minIosInputEl.addEventListener("blur", () => {
+    const val = minIosInputEl.value;
+    if (!val) return;
+    updateMinIosInPlist(val);
+  });
+  minIosInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const val = minIosInputEl.value;
+      if (!val) return;
+      updateMinIosInPlist(val);
+      minIosInputEl.blur();
+    }
+  });
+}
+
 if (modifyToggleEl) {
   modifyToggleEl.addEventListener("click", () => {
     if (!currentZip) return;
@@ -327,7 +400,7 @@ if (modifyToggleEl) {
         downloadBtnEl.style.display = "none";
       }
     }
-    applyAppNameVisibility();
+    applyEditableFieldsVisibility();
     applyFilterAndRender();
   });
 }
@@ -378,7 +451,7 @@ fileInput.addEventListener("change", async (event) => {
 
     currentInfo = info || null;
     updateInfoPanel(currentInfo || {});
-    applyAppNameVisibility();
+    applyEditableFieldsVisibility();
     allEntries = entries || [];
     currentZip = zip || null;
     applyFilterAndRender();
