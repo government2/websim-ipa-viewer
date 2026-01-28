@@ -159,6 +159,19 @@ function normalizeInfo(plistObj) {
       .join(", ");
   }
 
+  // Derive 32-bit compatibility from minimum OS
+  let compat32Bit;
+  if (typeof minOS === "string") {
+    const minOsNum = parseFloat(minOS);
+    if (!Number.isNaN(minOsNum)) {
+      if (minOsNum >= 11) {
+        compat32Bit = "No";
+      } else {
+        compat32Bit = "Yes (likely)";
+      }
+    }
+  }
+
   const displayName =
     plistObj.CFBundleDisplayName ||
     plistObj.CFBundleName ||
@@ -172,6 +185,7 @@ function normalizeInfo(plistObj) {
     devices,
     displayName,
     bundleName: plistObj.CFBundleName,
+    compat32Bit,
     raw: plistObj,
   };
 }

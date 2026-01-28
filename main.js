@@ -10,6 +10,7 @@ const versionEl = document.getElementById("version");
 const buildEl = document.getElementById("build");
 const minIosEl = document.getElementById("minIos");
 const devicesEl = document.getElementById("devices");
+const compat32bitEl = document.getElementById("compat32bit");
 const softwareVersionExternalIdEl = document.getElementById(
   "softwareVersionExternalId"
 );
@@ -27,6 +28,7 @@ function resetView() {
   buildEl.textContent = "—";
   minIosEl.textContent = "—";
   devicesEl.textContent = "—";
+  compat32bitEl.textContent = "—";
   softwareVersionExternalIdEl.textContent = "—";
   allEntries = [];
   filesListEl.innerHTML = "";
@@ -71,6 +73,7 @@ function updateInfoPanel(info) {
     info.softwareVersionExternalId || "—";
   minIosEl.textContent = info.minOS || "—";
   devicesEl.textContent = info.devices || "—";
+  compat32bitEl.textContent = info.compat32Bit || "—";
 }
 
 function renderFiles(entries) {
