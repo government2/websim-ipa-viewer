@@ -1,6 +1,7 @@
 import JSZip from "jszip";
 import bplist from "bplist-parser";
 import plist from "plist";
+import { Buffer } from "buffer";
 
 /**
  * Load and inspect an IPA file.
@@ -175,17 +176,3 @@ function normalizeInfo(plistObj) {
   };
 }
 
-// Polyfill Buffer needed by bplist-parser in browser
-// (bplist-parser uses Buffer API; we can shim minimal support via Uint8Array)
-const globalObj =
-  typeof globalThis !== "undefined"
-    ? globalThis
-    : typeof window !== "undefined"
-    ? window
-    : typeof global !== "undefined"
-    ? global
-    : {};
-
-if (typeof globalObj.Buffer === "undefined") {
-  globalObj.Buffer = Uint8Array;
-}
