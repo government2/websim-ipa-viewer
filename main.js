@@ -18,6 +18,7 @@ const softwareVersionExternalIdEl = document.getElementById(
 );
 const showPlistsOnlyEl = document.getElementById("showPlistsOnly");
 const showCafOnlyEl = document.getElementById("showCafOnly");
+const showPngOnlyEl = document.getElementById("showPngOnly");
 const modifyToggleEl = document.getElementById("modifyToggle");
 const downloadBtnEl = document.getElementById("downloadBtn");
 
@@ -57,6 +58,9 @@ function resetView() {
   }
   if (showCafOnlyEl) {
     showCafOnlyEl.checked = false;
+  }
+  if (showPngOnlyEl) {
+    showPngOnlyEl.checked = false;
   }
   if (modifyToggleEl) {
     modifyToggleEl.classList.remove("active");
@@ -215,6 +219,10 @@ function applyFilterAndRender() {
     entriesToShow = entriesToShow.filter((e) => /\.caf$/i.test(e.name));
   }
 
+  if (showPngOnlyEl && showPngOnlyEl.checked) {
+    entriesToShow = entriesToShow.filter((e) => /\.png$/i.test(e.name));
+  }
+
   renderFiles(entriesToShow);
 }
 
@@ -243,6 +251,12 @@ if (showPlistsOnlyEl) {
 
 if (showCafOnlyEl) {
   showCafOnlyEl.addEventListener("change", () => {
+    applyFilterAndRender();
+  });
+}
+
+if (showPngOnlyEl) {
+  showPngOnlyEl.addEventListener("change", () => {
     applyFilterAndRender();
   });
 }
