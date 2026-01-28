@@ -89,6 +89,22 @@ body {
   flex-shrink: 0;
 }
 
+.app-header {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.app-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 9px;
+  background: #2a2a2a;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
+  visibility: hidden;
+}
+
 .info-row {
   display: flex;
   justify-content: space-between;

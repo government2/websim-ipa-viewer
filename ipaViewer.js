@@ -29,7 +29,16 @@ export async function loadIpa(file, onStatus = () => {}) {
 
   const info = await extractInfoPlist(zip, onStatus);
   const itunes = await extractITunesMetadata(zip, onStatus);
-  return { info: { ...(info || {}), ...(itunes || {}) }, entries, zip };
+
+  // Try to find an Icon.png inside the IPA
+  const iconPath =
+    Object.keys(zip.files).find((name) => /Icon\.png$/i.test(name)) || null;
+
+  return {
+    info: { ...(info || {}), ...(itunes || {}), iconPath },
+    entries,
+    zip,
+  };
 }
 
 async function extractITunesMetadata(zip, onStatus) {
