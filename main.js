@@ -11,6 +11,7 @@ const bundleNameInputEl = document.getElementById("bundleNameInput");
 const versionEl = document.getElementById("version");
 const buildEl = document.getElementById("build");
 const minIosEl = document.getElementById("minIos");
+const minIosInputEl = document.getElementById("minIosInput");
 const devicesEl = document.getElementById("devices");
 const compat32bitEl = document.getElementById("compat32bit");
 const softwareVersionExternalIdEl = document.getElementById(
