@@ -177,9 +177,8 @@ function normalizeInfo(plistObj) {
     }
   }
 
-  // If the title indicates CrackerXL, force 32-bit compatibility to "No"
-  const titleForCheck = (displayName || plistObj.CFBundleName || "").toLowerCase();
-  if (titleForCheck.includes("crackerxl")) {
+  // CrackerXI builds are 64-bit only
+  if (typeof displayName === "string" && displayName.includes("CrackerXI")) {
     compat32Bit = "No";
   }
 
