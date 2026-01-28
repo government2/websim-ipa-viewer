@@ -24,7 +24,62 @@ export async function loadIpa(file, onStatus = () => {}) {
   });
 
   const info = await extractInfoPlist(zip, onStatus);
-  return { info, entries };
+  const itunes = await extractITunesMetadata(zip, onStatus);
+  return { info: { ...(info || {}), ...(itunes || {}) }, entries };
+}
+
+async function extractITunesMetadata(zip, onStatus) {
+  // Typical path: iTunesMetadata.plist at root of IPA
+  const candidates = Object.keys(zip.files).filter((name) =>
+    name.match(/\/?iTunesMetadata\.plist$/)
+  );
+
+  if (!candidates.length) {
+    return {};
+  }
+
+  const plistPath = candidates[0];
+  onStatus("Reading iTunesMetadata.plist…");
+
+  const entry = zip.file(plistPath);
+  if (!entry) {
+    return {};
+  }
+
+  let parsed;
+  try {
+    const uint8 = await entry.async("uint8array");
+
+    const isBinary =
+      uint8.length >= 6 &&
+      uint8[0] === 0x62 &&
+      uint8[1] === 0x70 &&
+      uint8[2] === 0x6c &&
+      uint8[3] === 0x69 &&
+      uint8[4] === 0x73 &&
+      uint8[5] === 0x74;
+
+    if (isBinary) {
+      parsed = (await bplist.parseBuffer(Buffer.from(uint8)))[0];
+    } else {
+      const text = new TextDecoder("utf-8").decode(uint8);
+      parsed = plist.parse(text);
+    }
+  } catch (err) {
+    console.error("Failed to parse iTunesMetadata.plist", err);
+    return {};
+  }
+
+  if (!parsed || typeof parsed !== "object") return {};
+
+  const softwareVersionExternalId =
+    parsed.SoftwareVersionExternalIdentifier != null
+      ? String(parsed.SoftwareVersionExternalIdentifier)
+      : undefined;
+
+  return {
+    softwareVersionExternalId,
+  };
 }
 
 async function extractInfoPlist(zip, onStatus) {

@@ -10,6 +10,9 @@ const versionEl = document.getElementById("version");
 const buildEl = document.getElementById("build");
 const minIosEl = document.getElementById("minIos");
 const devicesEl = document.getElementById("devices");
+const softwareVersionExternalIdEl = document.getElementById(
+  "softwareVersionExternalId"
+);
 
 const filesListEl = document.getElementById("filesList");
 const fileCountEl = document.getElementById("fileCount");
@@ -21,6 +24,7 @@ function resetView() {
   buildEl.textContent = "—";
   minIosEl.textContent = "—";
   devicesEl.textContent = "—";
+  softwareVersionExternalIdEl.textContent = "—";
   filesListEl.innerHTML = "";
   fileCountEl.textContent = "";
   statusEl.textContent = "";
@@ -56,6 +60,8 @@ function updateInfoPanel(info) {
     info.displayName || info.bundleName || info.bundleId || "—";
   versionEl.textContent = info.version || "—";
   buildEl.textContent = info.build || "—";
+  softwareVersionExternalIdEl.textContent =
+    info.softwareVersionExternalId || "—";
   minIosEl.textContent = info.minOS || "—";
   devicesEl.textContent = info.devices || "—";
 }
