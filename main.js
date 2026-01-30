@@ -3,6 +3,10 @@ import { loadIpa } from "./ipaViewer.js";
 import plist from "plist";
 import JSZip from "jszip";
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 const fileInput = document.getElementById("fileInput");
 const fileNameEl = document.getElementById("fileName");
 const statusEl = document.getElementById("status");
