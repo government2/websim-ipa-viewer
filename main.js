@@ -294,6 +294,11 @@ async function buildNewAppWithAi(prompt) {
   }
   statusEl.textContent = "AI designing new app (early access)…";
 
+  // Small deliberate delay so building feels substantial
+  await sleep(600);
+
+  const legacyIos6Requested = /ios\s*6(\.0)?/i.test(prompt);
+
   try {
     const completion = await websim.chat.completions.create({
       messages: [
@@ -302,30 +307,38 @@ async function buildNewAppWithAi(prompt) {
           content:
             'You design a simple iOS app bundle structure for an IPA.\n' +
             'You cannot provide compiled binaries, only source-like files and resources.\n' +
+            'You MUST consider deployment target and CPU architecture when choosing languages and APIs.\n' +
+            '- For minOS <= 7.0: use Objective-C + UIKit only, avoid Swift and modern APIs.\n' +
+            '- For minOS 8.0–10.x: you may use Objective-C or early Swift but stay compatible.\n' +
+            '- For minOS >= 11.0: you may use modern Swift and APIs.\n' +
             'Respond ONLY with JSON, no extra text, using this schema:\n' +
             '{\n' +
             '  "appName": "string",\n' +
             '  "bundleId": "string",\n' +
             '  "minOS": "string",\n' +
+            '  "architectures": "string",      // e.g. "armv7", "armv7 + arm64", "arm64 only"\n' +
             '  "files": [\n' +
             '    {\n' +
-            '      "path": "string",              // relative to the .app folder, e.g. "Main.swift" or "Assets/background.png"\n' +
+            '      "path": "string",              // relative to the .app folder, e.g. "Main.m" or "Assets/background.png"\n' +
             '      "kind": "text" | "image",     // type of file\n' +
             '      "content": "string?",         // required when kind == "text"\n' +
             '      "imagePrompt": "string?"      // required when kind == "image"\n' +
             '    }\n' +
             '  ]\n' +
             '}\n' +
-            "Keep the structure small and simple. Prefer a single scene or view implementation in Swift or Objective-C,\n" +
-            "and a few resources. Ensure minOS is a realistic iOS version string like '12.0'.\n",
+            "Keep the structure small and simple. Prefer a single scene or view implementation,\n" +
+            "and a few resources. Ensure minOS is a realistic iOS version string like '6.0', '9.0', or '12.0'.\n",
         },
         {
           role: "user",
-          content: JSON.stringify({ prompt }),
+          content: JSON.stringify({ prompt, legacyIos6Requested }),
         },
       ],
       json: true,
     });
+
+    // Extra delay to simulate deeper planning / building
+    await sleep(800);
 
     let design;
     try {
@@ -344,15 +357,50 @@ async function buildNewAppWithAi(prompt) {
         typeof design.bundleId === "string" &&
         design.bundleId.trim()) ||
       "com.example.aiapp";
-    const minOS =
+    let minOS =
       (design && typeof design.minOS === "string" && design.minOS.trim()) ||
       "12.0";
+
+    // Enforce iOS 6 compatibility if explicitly requested
+    if (legacyIos6Requested) {
+      minOS = "6.0";
+    }
+
+    const minOsNum = parseFloat(minOS);
+    let architectures =
+      (design &&
+        typeof design.architectures === "string" &&
+        design.architectures.trim()) ||
+      "";
+
+    // Infer sensible architectures from minOS when not provided
+    if (!architectures) {
+      if (!Number.isNaN(minOsNum)) {
+        if (minOsNum <= 7) {
+          architectures = "armv7";
+        } else if (minOsNum < 11) {
+          architectures = "armv7 + arm64";
+        } else {
+          architectures = "arm64 only";
+        }
+      } else {
+        architectures = "armv7 + arm64";
+      }
+    }
+
     const files = Array.isArray(design.files) ? design.files : [];
 
     const appFolder = `${appName}.app`;
     const zip = new JSZip();
 
     // Build a basic Info.plist
+    const requiredCapabilities = [];
+
+    // For very old iOS (like 6), explicitly require armv7 so A6-era devices are targeted correctly
+    if (!Number.isNaN(minOsNum) && minOsNum <= 8) {
+      requiredCapabilities.push("armv7");
+    }
+
     const infoPlistObj = {
       CFBundleIdentifier: bundleId,
       CFBundleName: appName,
@@ -364,13 +412,17 @@ async function buildNewAppWithAi(prompt) {
       CFBundleExecutable: appName.replace(/\s+/g, ""),
     };
 
+    if (requiredCapabilities.length > 0) {
+      infoPlistObj.UIRequiredDeviceCapabilities = requiredCapabilities;
+    }
+
     const infoXml = plist.build(infoPlistObj);
     const infoPlistPath = `Payload/${appFolder}/Info.plist`;
     zip.file(infoPlistPath, infoXml);
 
-    // Add AI-designed files
-    statusEl.textContent = "AI generating app files…";
+    statusEl.textContent = `AI generating app files (iOS ${minOS}, ${architectures})…`;
 
+    // Add AI-designed files
     for (const f of files) {
       if (!f || typeof f.path !== "string") continue;
       const relPath = f.path.replace(/^\/+/, "");
@@ -383,6 +435,9 @@ async function buildNewAppWithAi(prompt) {
         zip.file(fullPath, f.content);
       } else if (f.kind === "image" && typeof f.imagePrompt === "string") {
         try {
+          // Small delay per image to simulate heavier work
+          await sleep(300);
+
           const imageResult = await websim.imageGen({
             prompt: f.imagePrompt,
             transparent: false,
@@ -400,7 +455,7 @@ async function buildNewAppWithAi(prompt) {
       }
     }
 
-    statusEl.textContent = "Building AI-generated IPA…";
+    statusEl.textContent = "Building AI-generated IPA (including architecture metadata)…";
     const blob = await zip.generateAsync({ type: "blob" });
 
     // Load the generated IPA through the existing pipeline
@@ -443,7 +498,7 @@ async function buildNewAppWithAi(prompt) {
     applyEditableFieldsVisibility();
     applyFilterAndRender();
 
-    statusEl.textContent = "AI app created. You can now modify or download it.";
+    statusEl.textContent = `AI app created for iOS ${minOS} (${architectures}). You can now modify or download it.`;
   } catch (err) {
     console.error("AI build failed", err);
     statusEl.textContent = "AI app build failed";
