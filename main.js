@@ -1,5 +1,7 @@
+/// NOTE: The leading "///" is just to ensure uniqueness for the search; it will be removed in replacement.
 import { loadIpa } from "./ipaViewer.js";
 import plist from "plist";
+import JSZip from "jszip";
 
 const fileInput = document.getElementById("fileInput");
 const fileNameEl = document.getElementById("fileName");
@@ -284,10 +286,184 @@ function refreshEntriesFromZip() {
   applyFilterAndRender();
 }
 
+async function buildNewAppWithAi(prompt) {
+  if (!prompt) return;
+
+  if (aiRunBtnEl) {
+    aiRunBtnEl.disabled = true;
+  }
+  statusEl.textContent = "AI designing new app (early access)…";
+
+  try {
+    const completion = await websim.chat.completions.create({
+      messages: [
+        {
+          role: "system",
+          content:
+            'You design a simple iOS app bundle structure for an IPA.\n' +
+            'You cannot provide compiled binaries, only source-like files and resources.\n' +
+            'Respond ONLY with JSON, no extra text, using this schema:\n' +
+            '{\n' +
+            '  "appName": "string",\n' +
+            '  "bundleId": "string",\n' +
+            '  "minOS": "string",\n' +
+            '  "files": [\n' +
+            '    {\n' +
+            '      "path": "string",              // relative to the .app folder, e.g. "Main.swift" or "Assets/background.png"\n' +
+            '      "kind": "text" | "image",     // type of file\n' +
+            '      "content": "string?",         // required when kind == "text"\n' +
+            '      "imagePrompt": "string?"      // required when kind == "image"\n' +
+            '    }\n' +
+            '  ]\n' +
+            '}\n' +
+            "Keep the structure small and simple. Prefer a single scene or view implementation in Swift or Objective-C,\n" +
+            "and a few resources. Ensure minOS is a realistic iOS version string like '12.0'.\n",
+        },
+        {
+          role: "user",
+          content: JSON.stringify({ prompt }),
+        },
+      ],
+      json: true,
+    });
+
+    let design;
+    try {
+      design = JSON.parse(completion.content);
+    } catch (e) {
+      console.error("Failed to parse AI build JSON", e, completion);
+      statusEl.textContent = "AI returned invalid app design JSON";
+      return;
+    }
+
+    const appName =
+      (design && typeof design.appName === "string" && design.appName.trim()) ||
+      "AI App";
+    const bundleId =
+      (design &&
+        typeof design.bundleId === "string" &&
+        design.bundleId.trim()) ||
+      "com.example.aiapp";
+    const minOS =
+      (design && typeof design.minOS === "string" && design.minOS.trim()) ||
+      "12.0";
+    const files = Array.isArray(design.files) ? design.files : [];
+
+    const appFolder = `${appName}.app`;
+    const zip = new JSZip();
+
+    // Build a basic Info.plist
+    const infoPlistObj = {
+      CFBundleIdentifier: bundleId,
+      CFBundleName: appName,
+      CFBundleDisplayName: appName,
+      CFBundleShortVersionString: "1.0",
+      CFBundleVersion: "1",
+      MinimumOSVersion: minOS,
+      UIDeviceFamily: [1], // iPhone by default
+      CFBundleExecutable: appName.replace(/\s+/g, ""),
+    };
+
+    const infoXml = plist.build(infoPlistObj);
+    const infoPlistPath = `Payload/${appFolder}/Info.plist`;
+    zip.file(infoPlistPath, infoXml);
+
+    // Add AI-designed files
+    statusEl.textContent = "AI generating app files…";
+
+    for (const f of files) {
+      if (!f || typeof f.path !== "string") continue;
+      const relPath = f.path.replace(/^\/+/, "");
+      let fullPath = relPath;
+      if (!/^Payload\//i.test(relPath)) {
+        fullPath = `Payload/${appFolder}/${relPath}`;
+      }
+
+      if (f.kind === "text" && typeof f.content === "string") {
+        zip.file(fullPath, f.content);
+      } else if (f.kind === "image" && typeof f.imagePrompt === "string") {
+        try {
+          const imageResult = await websim.imageGen({
+            prompt: f.imagePrompt,
+            transparent: false,
+          });
+          if (!imageResult || !imageResult.url) continue;
+
+          const response = await fetch(imageResult.url);
+          const blob = await response.blob();
+          const arrayBuffer = await blob.arrayBuffer();
+          const uint8 = new Uint8Array(arrayBuffer);
+          zip.file(fullPath, uint8);
+        } catch (err) {
+          console.error("Failed to generate AI image for", fullPath, err);
+        }
+      }
+    }
+
+    statusEl.textContent = "Building AI-generated IPA…";
+    const blob = await zip.generateAsync({ type: "blob" });
+
+    // Load the generated IPA through the existing pipeline
+    const { info, entries, zip: loadedZip } = await loadIpa(blob, (message) => {
+      statusEl.textContent = message;
+    });
+
+    currentZip = loadedZip || null;
+    currentInfo = info || null;
+    allEntries = entries || [];
+    currentFileName = `${appName.replace(/\s+/g, "") || "ai-app"}.ipa`;
+    fileNameEl.textContent = currentFileName;
+
+    // Show icon if available
+    if (appIconEl) {
+      if (currentInfo && currentInfo.iconPath && currentZip) {
+        try {
+          const entry = currentZip.file(currentInfo.iconPath);
+          if (entry) {
+            const iconBlob = await entry.async("blob");
+            const url = URL.createObjectURL(iconBlob);
+            appIconEl.src = url;
+            appIconEl.style.visibility = "visible";
+          } else {
+            appIconEl.src = "";
+            appIconEl.style.visibility = "hidden";
+          }
+        } catch (e) {
+          console.error("Failed to load AI app icon", e);
+          appIconEl.src = "";
+          appIconEl.style.visibility = "hidden";
+        }
+      } else {
+        appIconEl.src = "";
+        appIconEl.style.visibility = "hidden";
+      }
+    }
+
+    updateInfoPanel(currentInfo || {});
+    applyEditableFieldsVisibility();
+    applyFilterAndRender();
+
+    statusEl.textContent = "AI app created. You can now modify or download it.";
+  } catch (err) {
+    console.error("AI build failed", err);
+    statusEl.textContent = "AI app build failed";
+  } finally {
+    if (aiRunBtnEl) {
+      aiRunBtnEl.disabled = false;
+    }
+  }
+}
+
 async function runAiModification() {
-  if (!currentZip || !aiPromptInputEl) return;
+  if (!aiPromptInputEl) return;
   const prompt = aiPromptInputEl.value.trim();
   if (!prompt) return;
+
+  // If no IPA is currently loaded, build a new one instead of modifying
+  if (!currentZip) {
+    await buildNewAppWithAi(prompt);
+    return;
+  }
 
   if (aiRunBtnEl) {
     aiRunBtnEl.disabled = true;
