@@ -311,20 +311,23 @@ async function runAiModification() {
             'You receive an IPA\'s file manifest and a user request.\n' +
             'Your job is to decide which files to modify to satisfy the request.\n' +
             'You cannot see file contents, only paths, sizes, and simple type guesses.\n' +
+            'You may also request that the host generate new image content to replace specific image files.\n' +
             'Respond ONLY with JSON, no explanation text.\n' +
             'Use this schema:\n' +
             '{\n' +
             '  "operations": [\n' +
             '    {\n' +
-            '      "action": "delete" | "rename",\n' +
+            '      "action": "delete" | "rename" | "replaceImage",\n' +
             '      "path": "string",          // existing file path\n' +
             '      "newPath": "string?",     // required when action == "rename"\n' +
+            '      "imagePrompt": "string?", // required when action == "replaceImage" – description of new image\n' +
             '      "reason": "string"        // short note on why this file was targeted\n' +
             '    }\n' +
             '  ]\n' +
             '}\n' +
             "Only include operations that are clearly helpful for the user's request.\n" +
-            "Prefer targeting obvious candidates (e.g. background images named like 'background', 'bg', 'wallpaper', etc.).\n",
+            "Prefer targeting obvious candidates (e.g. background images named like 'background', 'bg', 'wallpaper', etc.).\n" +
+            "Use replaceImage when the user clearly wants a visual change (e.g. changing or removing backgrounds), and keep the same file path.\n",
         },
         {
           role: "user",
@@ -356,6 +359,7 @@ async function runAiModification() {
     for (const op of result.operations) {
       if (!op || typeof op.path !== "string") continue;
       const path = op.path;
+
       if (op.action === "delete") {
         if (currentZip.file(path)) {
           currentZip.remove(path);
@@ -368,6 +372,32 @@ async function runAiModification() {
           currentZip.file(op.newPath, data);
           currentZip.remove(path);
           appliedCount += 1;
+        }
+      } else if (op.action === "replaceImage" && typeof op.imagePrompt === "string") {
+        const entry = currentZip.file(path);
+        if (!entry) continue;
+
+        try {
+          // Ask websim to generate a new image for the requested replacement.
+          const imageResult = await websim.imageGen({
+            prompt: op.imagePrompt,
+            transparent: false,
+          });
+
+          if (!imageResult || !imageResult.url) {
+            continue;
+          }
+
+          const response = await fetch(imageResult.url);
+          const blob = await response.blob();
+          const arrayBuffer = await blob.arrayBuffer();
+          const uint8 = new Uint8Array(arrayBuffer);
+
+          // Replace contents at the same path (same name & extension).
+          currentZip.file(path, uint8);
+          appliedCount += 1;
+        } catch (imageErr) {
+          console.error("Failed to replace image via AI for", path, imageErr);
         }
       }
     }
