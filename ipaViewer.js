@@ -30,7 +30,7 @@ export async function loadIpa(file, onStatus = () => {}) {
   const info = await extractInfoPlist(zip, onStatus);
   const itunes = await extractITunesMetadata(zip, onStatus);
 
-  const iconPath = findBestIconPath(zip);
+  const iconPath = findBestIconPath(zip, info);
 
   return {
     info: { ...(info || {}), ...(itunes || {}), iconPath },
@@ -39,47 +39,138 @@ export async function loadIpa(file, onStatus = () => {}) {
   };
 }
 
-function findBestIconPath(zip) {
-  const files = Object.keys(zip.files).filter((name) =>
+function findBestIconPath(zip, info) {
+  const allFiles = Object.keys(zip.files);
+  const pngFiles = allFiles.filter((name) =>
     name.toLowerCase().endsWith(".png")
   );
+  if (!pngFiles.length) return null;
 
-  if (!files.length) return null;
+  const raw = info && info.raw ? info.raw : null;
+  const infoPlistPath = info && info.infoPlistPath ? info.infoPlistPath : null;
 
-  const selectBestByPrefix = (prefix) => {
-    const candidates = files.filter((name) =>
-      name.toLowerCase().includes(prefix.toLowerCase())
-    );
+  // Try to infer the .app bundle directory from Info.plist path
+  let appDir = "";
+  if (infoPlistPath) {
+    const match = infoPlistPath.match(/^(.*\/)[^/]+\.app\/Info\.plist$/);
+    if (match) {
+      appDir = match[1] + infoPlistPath.split("/").slice(-2, -1)[0] + "/";
+    } else {
+      const parts = infoPlistPath.split("/");
+      parts.pop(); // Info.plist
+      appDir = parts.join("/") + "/";
+    }
+  }
+
+  const isInAppDir = (path) =>
+    !appDir || path.toLowerCase().startsWith(appDir.toLowerCase());
+
+  const scaleScore = (name) => {
+    // Prefer @3x, then @2x, then no scale
+    if (/@3x\./i.test(name)) return 3;
+    if (/@2x\./i.test(name)) return 2;
+    return 1;
+  };
+
+  const numericScore = (name) => {
+    const matches = name.match(/\d+/g);
+    if (!matches) return 0;
+    return Math.max(...matches.map((n) => parseInt(n, 10) || 0));
+  };
+
+  const overallScore = (name, weightInAppDir = 1000) => {
+    let score = 0;
+    if (isInAppDir(name)) score += weightInAppDir;
+    score += scaleScore(name) * 100;
+    score += numericScore(name);
+    return score;
+  };
+
+  const pickBest = (candidates) => {
     if (!candidates.length) return null;
-
-    const scoreOf = (name) => {
-      const matches = name.match(/\d+/g);
-      if (!matches) return 0;
-      return Math.max(...matches.map((n) => parseInt(n, 10) || 0));
-    };
-
     let best = candidates[0];
-    let bestScore = scoreOf(best);
-
-    for (const candidate of candidates.slice(1)) {
-      const score = scoreOf(candidate);
-      if (score > bestScore) {
-        best = candidate;
-        bestScore = score;
+    let bestScore = overallScore(best);
+    for (const c of candidates.slice(1)) {
+      const s = overallScore(c);
+      if (s > bestScore) {
+        best = c;
+        bestScore = s;
       }
     }
     return best;
   };
 
-  // Prefer AppIcon* PNGs with the highest numeric size in the filename
-  let best = selectBestByPrefix("appicon");
+  // 1. Use CFBundleIcons / CFBundleIconFiles from Info.plist if present
+  if (raw && typeof raw === "object") {
+    const iconFilesFromPlist = new Set();
 
-  // Fallback to Icon* PNGs if no AppIcon* are found
-  if (!best) {
-    best = selectBestByPrefix("icon");
+    const extractIconFiles = (iconsObj) => {
+      if (!iconsObj || typeof iconsObj !== "object") return;
+      const primary = iconsObj.CFBundlePrimaryIcon;
+      if (primary && Array.isArray(primary.CFBundleIconFiles)) {
+        for (const f of primary.CFBundleIconFiles) {
+          if (typeof f === "string" && f.trim()) {
+            iconFilesFromPlist.add(f.trim());
+          }
+        }
+      }
+    };
+
+    if (raw.CFBundleIcons) extractIconFiles(raw.CFBundleIcons);
+    if (raw["CFBundleIcons~ipad"]) extractIconFiles(raw["CFBundleIcons~ipad"]);
+    if (Array.isArray(raw.CFBundleIconFiles)) {
+      for (const f of raw.CFBundleIconFiles) {
+        if (typeof f === "string" && f.trim()) {
+          iconFilesFromPlist.add(f.trim());
+        }
+      }
+    }
+
+    if (iconFilesFromPlist.size > 0) {
+      const plistCandidates = [];
+      for (const base of iconFilesFromPlist) {
+        const baseLower = base.toLowerCase();
+        for (const f of pngFiles) {
+          const lower = f.toLowerCase();
+          const fileName = lower.split("/").pop();
+          // Match exact base name, base.png, or prefixed with scale (@2x/@3x)
+          if (
+            fileName === baseLower ||
+            fileName === baseLower + ".png" ||
+            fileName.startsWith(baseLower + "@") ||
+            fileName.startsWith(baseLower + "-")
+          ) {
+            plistCandidates.push(f);
+          }
+        }
+      }
+      const bestFromPlist = pickBest(plistCandidates);
+      if (bestFromPlist) return bestFromPlist;
+    }
   }
 
-  return best || null;
+  // 2. Prefer AppIcon*.png inside the app bundle
+  const appIconCandidates = pngFiles.filter((name) =>
+    /appicon/i.test(name.split("/").pop() || "")
+  );
+  const bestAppIcon = pickBest(appIconCandidates);
+  if (bestAppIcon) return bestAppIcon;
+
+  // 3. Prefer Icon*.png inside the app bundle
+  const iconCandidates = pngFiles.filter((name) =>
+    /icon/i.test(name.split("/").pop() || "")
+  );
+  const bestIcon = pickBest(iconCandidates);
+  if (bestIcon) return bestIcon;
+
+  // 4. Explicit Icon.png anywhere (common convention)
+  const explicitIcon = pngFiles.find(
+    (name) => name.split("/").pop().toLowerCase() === "icon.png"
+  );
+  if (explicitIcon) return explicitIcon;
+
+  // 5. Fallback: any PNG, best-scored
+  return pickBest(pngFiles) || null;
 }
 
 async function extractITunesMetadata(zip, onStatus) {
