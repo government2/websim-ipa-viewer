@@ -4,6 +4,7 @@ import plist from "plist";
 const fileInput = document.getElementById("fileInput");
 const fileNameEl = document.getElementById("fileName");
 const statusEl = document.getElementById("status");
+const appIconEl = document.getElementById("appIcon");
 
 const bundleIdEl = document.getElementById("bundleId");
 const bundleNameEl = document.getElementById("bundleName");
@@ -51,6 +52,11 @@ function resetView() {
   devicesEl.textContent = "—";
   compat32bitEl.textContent = "—";
   softwareVersionExternalIdEl.textContent = "—";
+
+  if (appIconEl) {
+    appIconEl.removeAttribute("src");
+    appIconEl.style.visibility = "hidden";
+  }
   allEntries = [];
   filesListEl.innerHTML = "";
   fileCountEl.textContent = "";
@@ -116,6 +122,28 @@ function updateInfoPanel(info) {
   minIosEl.textContent = info.minOS || "—";
   devicesEl.textContent = info.devices || "—";
   compat32bitEl.textContent = info.compat32Bit || "—";
+
+  // Load and show app icon if path is available
+  if (appIconEl) {
+    appIconEl.removeAttribute("src");
+    appIconEl.style.visibility = "hidden";
+
+    if (info.iconPath && currentZip) {
+      const entry = currentZip.file(info.iconPath);
+      if (entry) {
+        entry
+          .async("blob")
+          .then((blob) => {
+            const url = URL.createObjectURL(blob);
+            appIconEl.src = url;
+            appIconEl.style.visibility = "visible";
+          })
+          .catch((err) => {
+            console.error("Failed to load app icon", err);
+          });
+      }
+    }
+  }
 }
 
 function renderFiles(entries) {
@@ -477,11 +505,11 @@ fileInput.addEventListener("change", async (event) => {
       statusEl.textContent = message;
     });
 
+    currentZip = zip || null;
     currentInfo = info || null;
     updateInfoPanel(currentInfo || {});
     applyEditableFieldsVisibility();
     allEntries = entries || [];
-    currentZip = zip || null;
     applyFilterAndRender();
     statusEl.textContent =
       info && info.rawPlistFound

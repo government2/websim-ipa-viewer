@@ -30,9 +30,41 @@ export async function loadIpa(file, onStatus = () => {}) {
   const info = await extractInfoPlist(zip, onStatus);
   const itunes = await extractITunesMetadata(zip, onStatus);
 
-  // Try to find an Icon.png inside the IPA
-  const iconPath =
-    Object.keys(zip.files).find((name) => /Icon\.png$/i.test(name)) || null;
+  // Try to find the best AppIcon*.png inside the IPA (by highest numeric size),
+  // falling back to a generic Icon.png if no AppIcon is found.
+  const allNames = Object.keys(zip.files);
+
+  let bestAppIconPath = null;
+  let bestScore = -1;
+
+  for (const name of allNames) {
+    if (!/AppIcon.*\.png$/i.test(name)) continue;
+
+    // Look for patterns like 43x43, 60x60, etc. and use the largest dimension as score.
+    const match = name.match(/(\d+)\s*x\s*(\d+)/i);
+    let score = 0;
+    if (match) {
+      const w = parseInt(match[1], 10);
+      const h = parseInt(match[2], 10);
+      if (!Number.isNaN(w) && !Number.isNaN(h)) {
+        score = Math.max(w, h);
+      }
+    } else {
+      // If no explicit size pattern, give a small base score so sized icons win.
+      score = 1;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestAppIconPath = name;
+    }
+  }
+
+  // Fallback: try to find a generic Icon.png if no AppIcon*.png was found.
+  const fallbackIconPath =
+    allNames.find((name) => /Icon\.png$/i.test(name)) || null;
+
+  const iconPath = bestAppIconPath || fallbackIconPath || null;
 
   return {
     info: { ...(info || {}), ...(itunes || {}), iconPath },
