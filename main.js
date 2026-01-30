@@ -18,6 +18,8 @@ const compat32bitEl = document.getElementById("compat32bit");
 const softwareVersionExternalIdEl = document.getElementById(
   "softwareVersionExternalId"
 );
+const aiPromptInputEl = document.getElementById("aiPromptInput");
+const aiRunBtnEl = document.getElementById("aiRunBtn");
 const showPlistsOnlyEl = document.getElementById("showPlistsOnly");
 const showCafOnlyEl = document.getElementById("showCafOnly");
 const showPngOnlyEl = document.getElementById("showPngOnly");
@@ -282,6 +284,110 @@ function refreshEntriesFromZip() {
   applyFilterAndRender();
 }
 
+async function runAiModification() {
+  if (!currentZip || !aiPromptInputEl) return;
+  const prompt = aiPromptInputEl.value.trim();
+  if (!prompt) return;
+
+  if (aiRunBtnEl) {
+    aiRunBtnEl.disabled = true;
+  }
+  statusEl.textContent = "AI analyzing IPA (early access)…";
+
+  try {
+    const fileSummaries = allEntries
+      .filter((e) => !e.dir)
+      .map((e) => ({
+        path: e.name,
+        size: e.size || 0,
+        type: guessType(e.name),
+      }));
+
+    const completion = await websim.chat.completions.create({
+      messages: [
+        {
+          role: "system",
+          content:
+            'You receive an IPA\'s file manifest and a user request.\n' +
+            'Your job is to decide which files to modify to satisfy the request.\n' +
+            'You cannot see file contents, only paths, sizes, and simple type guesses.\n' +
+            'Respond ONLY with JSON, no explanation text.\n' +
+            'Use this schema:\n' +
+            '{\n' +
+            '  "operations": [\n' +
+            '    {\n' +
+            '      "action": "delete" | "rename",\n' +
+            '      "path": "string",          // existing file path\n' +
+            '      "newPath": "string?",     // required when action == "rename"\n' +
+            '      "reason": "string"        // short note on why this file was targeted\n' +
+            '    }\n' +
+            '  ]\n' +
+            '}\n' +
+            "Only include operations that are clearly helpful for the user's request.\n" +
+            "Prefer targeting obvious candidates (e.g. background images named like 'background', 'bg', 'wallpaper', etc.).\n",
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            prompt,
+            files: fileSummaries,
+          }),
+        },
+      ],
+      json: true,
+    });
+
+    let result;
+    try {
+      result = JSON.parse(completion.content);
+    } catch (e) {
+      console.error("Failed to parse AI JSON", e, completion);
+      statusEl.textContent = "AI returned invalid JSON";
+      return;
+    }
+
+    if (!result || !Array.isArray(result.operations)) {
+      statusEl.textContent = "AI did not return any operations";
+      return;
+    }
+
+    let appliedCount = 0;
+
+    for (const op of result.operations) {
+      if (!op || typeof op.path !== "string") continue;
+      const path = op.path;
+      if (op.action === "delete") {
+        if (currentZip.file(path)) {
+          currentZip.remove(path);
+          appliedCount += 1;
+        }
+      } else if (op.action === "rename" && typeof op.newPath === "string") {
+        const entry = currentZip.file(path);
+        if (entry) {
+          const data = await entry.async("uint8array");
+          currentZip.file(op.newPath, data);
+          currentZip.remove(path);
+          appliedCount += 1;
+        }
+      }
+    }
+
+    if (appliedCount > 0) {
+      refreshEntriesFromZip();
+      statusEl.textContent = `AI edits applied (${appliedCount} file${appliedCount === 1 ? "" : "s"} changed)`;
+    } else {
+      statusEl.textContent = "AI found no files to change for that request";
+    }
+  } catch (err) {
+    console.error("AI modification failed", err);
+    statusEl.textContent = "AI edit failed";
+  } finally {
+    if (aiRunBtnEl) {
+      aiRunBtnEl.disabled = false;
+    }
+  }
+}
+
 if (showPlistsOnlyEl) {
   showPlistsOnlyEl.addEventListener("change", () => {
     applyFilterAndRender();
@@ -297,6 +403,12 @@ if (showCafOnlyEl) {
 if (showPngOnlyEl) {
   showPngOnlyEl.addEventListener("change", () => {
     applyFilterAndRender();
+  });
+}
+
+if (aiRunBtnEl) {
+  aiRunBtnEl.addEventListener("click", () => {
+    runAiModification();
   });
 }
 
