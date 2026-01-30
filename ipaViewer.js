@@ -30,47 +30,56 @@ export async function loadIpa(file, onStatus = () => {}) {
   const info = await extractInfoPlist(zip, onStatus);
   const itunes = await extractITunesMetadata(zip, onStatus);
 
-  // Try to find the best AppIcon*.png inside the IPA (by highest numeric size),
-  // falling back to a generic Icon.png if no AppIcon is found.
-  const allNames = Object.keys(zip.files);
-
-  let bestAppIconPath = null;
-  let bestScore = -1;
-
-  for (const name of allNames) {
-    if (!/AppIcon.*\.png$/i.test(name)) continue;
-
-    // Look for patterns like 43x43, 60x60, etc. and use the largest dimension as score.
-    const match = name.match(/(\d+)\s*x\s*(\d+)/i);
-    let score = 0;
-    if (match) {
-      const w = parseInt(match[1], 10);
-      const h = parseInt(match[2], 10);
-      if (!Number.isNaN(w) && !Number.isNaN(h)) {
-        score = Math.max(w, h);
-      }
-    } else {
-      // If no explicit size pattern, give a small base score so sized icons win.
-      score = 1;
-    }
-
-    if (score > bestScore) {
-      bestScore = score;
-      bestAppIconPath = name;
-    }
-  }
-
-  // Fallback: try to find a generic Icon.png if no AppIcon*.png was found.
-  const fallbackIconPath =
-    allNames.find((name) => /Icon\.png$/i.test(name)) || null;
-
-  const iconPath = bestAppIconPath || fallbackIconPath || null;
+  const iconPath = findBestIconPath(zip);
 
   return {
     info: { ...(info || {}), ...(itunes || {}), iconPath },
     entries,
     zip,
   };
+}
+
+function findBestIconPath(zip) {
+  const files = Object.keys(zip.files).filter((name) =>
+    name.toLowerCase().endsWith(".png")
+  );
+
+  if (!files.length) return null;
+
+  const selectBestByPrefix = (prefix) => {
+    const candidates = files.filter((name) =>
+      name.toLowerCase().includes(prefix.toLowerCase())
+    );
+    if (!candidates.length) return null;
+
+    const scoreOf = (name) => {
+      const matches = name.match(/\d+/g);
+      if (!matches) return 0;
+      return Math.max(...matches.map((n) => parseInt(n, 10) || 0));
+    };
+
+    let best = candidates[0];
+    let bestScore = scoreOf(best);
+
+    for (const candidate of candidates.slice(1)) {
+      const score = scoreOf(candidate);
+      if (score > bestScore) {
+        best = candidate;
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+
+  // Prefer AppIcon* PNGs with the highest numeric size in the filename
+  let best = selectBestByPrefix("appicon");
+
+  // Fallback to Icon* PNGs if no AppIcon* are found
+  if (!best) {
+    best = selectBestByPrefix("icon");
+  }
+
+  return best || null;
 }
 
 async function extractITunesMetadata(zip, onStatus) {

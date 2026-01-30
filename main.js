@@ -34,6 +34,10 @@ let currentFileName = "";
 let currentInfo = null;
 
 function resetView() {
+  if (appIconEl) {
+    appIconEl.src = "";
+    appIconEl.style.visibility = "hidden";
+  }
   bundleIdEl.textContent = "—";
   bundleNameEl.textContent = "—";
   if (bundleNameInputEl) {
@@ -52,11 +56,6 @@ function resetView() {
   devicesEl.textContent = "—";
   compat32bitEl.textContent = "—";
   softwareVersionExternalIdEl.textContent = "—";
-
-  if (appIconEl) {
-    appIconEl.removeAttribute("src");
-    appIconEl.style.visibility = "hidden";
-  }
   allEntries = [];
   filesListEl.innerHTML = "";
   fileCountEl.textContent = "";
@@ -122,28 +121,6 @@ function updateInfoPanel(info) {
   minIosEl.textContent = info.minOS || "—";
   devicesEl.textContent = info.devices || "—";
   compat32bitEl.textContent = info.compat32Bit || "—";
-
-  // Load and show app icon if path is available
-  if (appIconEl) {
-    appIconEl.removeAttribute("src");
-    appIconEl.style.visibility = "hidden";
-
-    if (info.iconPath && currentZip) {
-      const entry = currentZip.file(info.iconPath);
-      if (entry) {
-        entry
-          .async("blob")
-          .then((blob) => {
-            const url = URL.createObjectURL(blob);
-            appIconEl.src = url;
-            appIconEl.style.visibility = "visible";
-          })
-          .catch((err) => {
-            console.error("Failed to load app icon", err);
-          });
-      }
-    }
-  }
 }
 
 function renderFiles(entries) {
@@ -505,8 +482,33 @@ fileInput.addEventListener("change", async (event) => {
       statusEl.textContent = message;
     });
 
-    currentZip = zip || null;
     currentInfo = info || null;
+    currentZip = zip || null;
+
+    if (appIconEl) {
+      if (currentInfo && currentInfo.iconPath && currentZip) {
+        try {
+          const entry = currentZip.file(currentInfo.iconPath);
+          if (entry) {
+            const blob = await entry.async("blob");
+            const url = URL.createObjectURL(blob);
+            appIconEl.src = url;
+            appIconEl.style.visibility = "visible";
+          } else {
+            appIconEl.src = "";
+            appIconEl.style.visibility = "hidden";
+          }
+        } catch (e) {
+          console.error("Failed to load app icon", e);
+          appIconEl.src = "";
+          appIconEl.style.visibility = "hidden";
+        }
+      } else {
+        appIconEl.src = "";
+        appIconEl.style.visibility = "hidden";
+      }
+    }
+
     updateInfoPanel(currentInfo || {});
     applyEditableFieldsVisibility();
     allEntries = entries || [];
