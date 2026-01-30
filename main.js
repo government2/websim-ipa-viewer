@@ -310,7 +310,8 @@ async function buildNewAppWithAi(prompt) {
           role: "system",
           content:
             'You design a realistic iOS app bundle structure for an IPA-like ZIP.\n' +
-            'You cannot provide compiled binaries, so the result will NOT be directly installable,\n' +
+            'You cannot provide compiled binaries, so the result will NOT be directly installable on a real device,\n' +
+            'and any IPA you design here is for inspection, education, and tooling tests only (it will typically fail with install errors such as "Installation service internal error").\n' +
             'but your structure, Info.plist, and resources must look like a real iOS app.\n' +
             '\n' +
             'Key IPA / .app basics you MUST follow:\n' +
@@ -524,7 +525,7 @@ async function buildNewAppWithAi(prompt) {
     applyEditableFieldsVisibility();
     applyFilterAndRender();
 
-    statusEl.textContent = `AI app created for iOS ${minOS} (${architectures}). You can now modify or download it.`;
+    statusEl.textContent = `AI app created for iOS ${minOS} (${architectures}). You can now modify or download it, but it is a placeholder bundle and will not install on a real device without a real compiled binary and proper signing.`;
   } catch (err) {
     console.error("AI build failed", err);
     statusEl.textContent = "AI app build failed";
