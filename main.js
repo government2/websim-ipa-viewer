@@ -322,16 +322,21 @@ async function buildNewAppWithAi(prompt) {
             '- CFBundleExecutable is the binary name (string only; you do NOT create that binary).\n' +
             '- MinimumOSVersion must be a realistic iOS version string like "6.0", "9.0", "12.0".\n' +
             '\n' +
-            'You MUST consider deployment target and CPU architecture when choosing languages and APIs.\n' +
+            'All source code files you describe MUST be written in Objective-C using real iOS SDK APIs available on the chosen MinimumOSVersion.\n' +
+            '- Use UIKit (and Foundation/CoreGraphics/etc.) with import syntax like #import <UIKit/UIKit.h>.\n' +
+            '- For classic setups, include an AppDelegate, a main.m that calls UIApplicationMain, and at least one UIViewController subclass.\n' +
+            '- Use APIs that actually existed for that iOS SDK (e.g. for iOS 6 use pre-Auto Layout-era patterns or very early Auto Layout, avoid modern classes like UIStackView or UIScene).\n' +
+            '\n' +
+            'You MUST consider deployment target and CPU architecture when choosing APIs (but always stay in Objective-C):\n' +
             '- For minOS <= 7.0: use Objective-C + UIKit only, avoid Swift and modern APIs.\n' +
-            '- For minOS 8.0–10.x: you may use Objective-C or early Swift but stay compatible.\n' +
-            '- For minOS >= 11.0: you may use modern Swift and APIs.\n' +
+            '- For 7.1 <= minOS < 11.0: use Objective-C with APIs that existed in those OS versions; do not use Swift.\n' +
+            '- For minOS >= 11.0: you may use newer UIKit features, but still express code in Objective-C.\n' +
             '\n' +
             'Architectures must align with the MinimumOSVersion:\n' +
             '- For minOS <= 7.0: architectures should effectively be "armv7".\n' +
             '- For 7.1 <= minOS < 11.0: architectures should be "armv7 + arm64" (to support older + newer devices).\n' +
             '- For minOS >= 11.0: architectures should be "arm64 only".\n' +
-            'If the user explicitly requests iOS 6, you MUST pick a minOS of "6.0" and architectures of "armv7".\n' +
+            'If the user explicitly requests iOS 6, you MUST pick a minOS of "6.0" and architectures of "armv7", and you MUST target realistic iOS 6 SDK APIs in Objective-C.\n' +
             '\n' +
             'Respond ONLY with JSON, no extra text, using this schema:\n' +
             '{\n' +
@@ -341,15 +346,15 @@ async function buildNewAppWithAi(prompt) {
             '  "architectures": "string",      // e.g. "armv7", "armv7 + arm64", "arm64 only"\n' +
             '  "files": [\n' +
             '    {\n' +
-            '      "path": "string",              // relative to the .app folder, e.g. "Main.m" or "Assets/background.png"\n' +
+            '      "path": "string",              // relative to the .app folder, e.g. "Main.m" or "Classes/AppDelegate.m" or "Assets/background.png"\n' +
             '      "kind": "text" | "image",     // type of file\n' +
-            '      "content": "string?",         // required when kind == "text"\n' +
+            '      "content": "string?",         // required when kind == "text"; Objective-C source, plist XML, or other text\n' +
             '      "imagePrompt": "string?"      // required when kind == "image"\n' +
             '    }\n' +
             '  ]\n' +
             '}\n' +
             "Keep the structure small and simple. Prefer a single scene or view implementation,\n" +
-            "and a few resources. Ensure minOS is a realistic iOS version string like '6.0', '9.0', or '12.0'.\n",
+            "and a few resources. Ensure minOS is a realistic iOS version string like '6.0', '9.0', or '12.0', and ensure all code is Objective-C using APIs valid for that OS.\n",
         },
         {
           role: "user",
