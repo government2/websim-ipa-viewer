@@ -309,12 +309,29 @@ async function buildNewAppWithAi(prompt) {
         {
           role: "system",
           content:
-            'You design a simple iOS app bundle structure for an IPA.\n' +
-            'You cannot provide compiled binaries, only source-like files and resources.\n' +
+            'You design a realistic iOS app bundle structure for an IPA-like ZIP.\n' +
+            'You cannot provide compiled binaries, so the result will NOT be directly installable,\n' +
+            'but your structure, Info.plist, and resources must look like a real iOS app.\n' +
+            '\n' +
+            'Key IPA / .app basics you MUST follow:\n' +
+            '- There is a Payload/ folder, containing exactly one <AppName>.app folder.\n' +
+            '- Inside the .app there is an Info.plist with correct iOS keys.\n' +
+            '- CFBundleIdentifier is a reverse-DNS string (e.g. "com.example.game").\n' +
+            '- CFBundleName / CFBundleDisplayName are short user-visible names.\n' +
+            '- CFBundleExecutable is the binary name (string only; you do NOT create that binary).\n' +
+            '- MinimumOSVersion must be a realistic iOS version string like "6.0", "9.0", "12.0".\n' +
+            '\n' +
             'You MUST consider deployment target and CPU architecture when choosing languages and APIs.\n' +
             '- For minOS <= 7.0: use Objective-C + UIKit only, avoid Swift and modern APIs.\n' +
             '- For minOS 8.0–10.x: you may use Objective-C or early Swift but stay compatible.\n' +
             '- For minOS >= 11.0: you may use modern Swift and APIs.\n' +
+            '\n' +
+            'Architectures must align with the MinimumOSVersion:\n' +
+            '- For minOS <= 7.0: architectures should effectively be "armv7".\n' +
+            '- For 7.1 <= minOS < 11.0: architectures should be "armv7 + arm64" (to support older + newer devices).\n' +
+            '- For minOS >= 11.0: architectures should be "arm64 only".\n' +
+            'If the user explicitly requests iOS 6, you MUST pick a minOS of "6.0" and architectures of "armv7".\n' +
+            '\n' +
             'Respond ONLY with JSON, no extra text, using this schema:\n' +
             '{\n' +
             '  "appName": "string",\n' +
@@ -371,25 +388,26 @@ async function buildNewAppWithAi(prompt) {
     }
 
     const minOsNum = parseFloat(minOS);
-    let architectures =
+    let architecturesFromDesign =
       (design &&
         typeof design.architectures === "string" &&
         design.architectures.trim()) ||
       "";
 
-    // Infer sensible architectures from minOS when not provided
-    if (!architectures) {
-      if (!Number.isNaN(minOsNum)) {
-        if (minOsNum <= 7) {
-          architectures = "armv7";
-        } else if (minOsNum < 11) {
-          architectures = "armv7 + arm64";
-        } else {
-          architectures = "arm64 only";
-        }
-      } else {
+    // Derive architectures from MinimumOSVersion for realism and compatibility.
+    // This always takes precedence over a conflicting AI suggestion.
+    let architectures = architecturesFromDesign;
+    if (!Number.isNaN(minOsNum)) {
+      if (minOsNum <= 7) {
+        architectures = "armv7";
+      } else if (minOsNum < 11) {
         architectures = "armv7 + arm64";
+      } else {
+        architectures = "arm64 only";
       }
+    } else if (!architectures) {
+      // Fallback when minOS cannot be parsed
+      architectures = "armv7 + arm64";
     }
 
     const files = Array.isArray(design.files) ? design.files : [];
@@ -400,9 +418,13 @@ async function buildNewAppWithAi(prompt) {
     // Build a basic Info.plist
     const requiredCapabilities = [];
 
-    // For very old iOS (like 6), explicitly require armv7 so A6-era devices are targeted correctly
-    if (!Number.isNaN(minOsNum) && minOsNum <= 8) {
+    // Derive required CPU capabilities from the architecture string
+    const archLower = architectures.toLowerCase();
+    if (archLower.includes("armv7")) {
       requiredCapabilities.push("armv7");
+    }
+    if (archLower.includes("arm64")) {
+      requiredCapabilities.push("arm64");
     }
 
     const infoPlistObj = {
