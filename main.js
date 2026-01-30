@@ -156,6 +156,33 @@ function renderFiles(entries) {
       const actionsEl = document.createElement("div");
       actionsEl.className = "file-actions";
 
+      const downloadBtn = document.createElement("button");
+      downloadBtn.type = "button";
+      downloadBtn.className = "file-action-button";
+      downloadBtn.textContent = "Download";
+      downloadBtn.addEventListener("click", async () => {
+        if (!currentZip) return;
+        const entry = currentZip.file(e.name);
+        if (!entry) return;
+        try {
+          const blob = await entry.async("blob");
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+
+          const parts = e.name.split("/");
+          const fileName = parts[parts.length - 1] || "file";
+          a.download = fileName;
+
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        } catch (err) {
+          console.error("Failed to download file", err);
+        }
+      });
+
       const deleteBtn = document.createElement("button");
       deleteBtn.type = "button";
       deleteBtn.className = "file-action-button";
@@ -202,6 +229,7 @@ function renderFiles(entries) {
         refreshEntriesFromZip();
       });
 
+      actionsEl.appendChild(downloadBtn);
       actionsEl.appendChild(deleteBtn);
       actionsEl.appendChild(replaceBtn);
       actionsEl.appendChild(renameBtn);
