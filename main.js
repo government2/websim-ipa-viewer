@@ -2,6 +2,8 @@
 import { loadIpa } from "./ipaViewer.js";
 import plist from "plist";
 import JSZip from "jszip";
+import bplist from "bplist-parser";
+import { Buffer } from "buffer";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -635,6 +637,65 @@ async function replaceImageInZipOrNested(zip, path, imagePrompt) {
   return false;
 }
 
+async function parsePlistUint8(uint8) {
+  // Detect binary plist: starts with "bplist"
+  const isBinary =
+    uint8.length >= 6 &&
+    uint8[0] === 0x62 &&
+    uint8[1] === 0x70 &&
+    uint8[2] === 0x6c &&
+    uint8[3] === 0x69 &&
+    uint8[4] === 0x73 &&
+    uint8[5] === 0x74;
+
+  if (isBinary) {
+    const parsed = await bplist.parseBuffer(Buffer.from(uint8));
+    return parsed && parsed[0] ? parsed[0] : {};
+  } else {
+    const text = new TextDecoder("utf-8").decode(uint8);
+    return plist.parse(text);
+  }
+}
+
+function setPlistKeyPath(obj, keyPath, value) {
+  if (!obj || typeof obj !== "object" || !keyPath) return;
+  const segments = keyPath.split(".").map((s) => s.trim()).filter(Boolean);
+  if (!segments.length) return;
+  let cursor = obj;
+  for (let i = 0; i < segments.length - 1; i++) {
+    const seg = segments[i];
+    if (
+      cursor[seg] === undefined ||
+      cursor[seg] === null ||
+      typeof cursor[seg] !== "object"
+    ) {
+      cursor[seg] = {};
+    }
+    cursor = cursor[seg];
+  }
+  cursor[segments[segments.length - 1]] = value;
+}
+
+async function updatePlistFileInZip(zip, path, keyPath, value) {
+  if (!zip || !path || !keyPath) return false;
+  const entry = zip.file(path);
+  if (!entry) return false;
+  try {
+    const uint8 = await entry.async("uint8array");
+    const plistObj = await parsePlistUint8(uint8);
+    if (!plistObj || typeof plistObj !== "object") return false;
+
+    setPlistKeyPath(plistObj, keyPath, value);
+
+    const xml = plist.build(plistObj);
+    zip.file(path, xml);
+    return true;
+  } catch (err) {
+    console.error("Failed to update plist", path, err);
+    return false;
+  }
+}
+
 async function runAiModification() {
   if (!aiPromptInputEl) return;
   const prompt = aiPromptInputEl.value.trim();
@@ -660,6 +721,39 @@ async function runAiModification() {
         type: guessType(e.name),
       }));
 
+    // Collect lightweight text samples (e.g. plists, scripts) so the AI can reason
+    // about their contents when deciding what to modify.
+    const textSamples = [];
+    const MAX_SAMPLES = 12;
+    const MAX_CHARS = 800;
+
+    for (const entryMeta of allEntries) {
+      if (textSamples.length >= MAX_SAMPLES) break;
+      if (entryMeta.dir) continue;
+
+      const type = guessType(entryMeta.name);
+      const isTextLike =
+        type === "plist" ||
+        type === "text" ||
+        /\.plist$/i.test(entryMeta.name) ||
+        /\.(m|mm|h|c|cpp|js|ts|lua|json|xml|txt)$/i.test(entryMeta.name);
+
+      if (!isTextLike) continue;
+
+      const entry = currentZip.file(entryMeta.name);
+      if (!entry) continue;
+
+      try {
+        const text = await entry.async("text");
+        textSamples.push({
+          path: entryMeta.name,
+          snippet: text.slice(0, MAX_CHARS),
+        });
+      } catch {
+        // Ignore unreadable files
+      }
+    }
+
     const completion = await websim.chat.completions.create({
       messages: [
         {
@@ -674,23 +768,28 @@ async function runAiModification() {
             '{\n' +
             '  "operations": [\n' +
             '    {\n' +
-            '      "action": "delete" | "rename" | "replaceImage",\n' +
-            '      "path": "string",          // existing file path\n' +
-            '      "newPath": "string?",     // required when action == "rename"\n' +
-            '      "imagePrompt": "string?", // required when action == "replaceImage" – description of new image\n' +
-            '      "reason": "string"        // short note on why this file was targeted\n' +
+            '      "action": "delete" | "rename" | "replaceImage" | "updatePlist",\n' +
+            '      "path": "string",              // existing file path\n' +
+            '      "newPath": "string?",         // required when action == "rename"\n' +
+            '      "imagePrompt": "string?",     // required when action == "replaceImage" – description of new image\n' +
+            '      "plistKeyPath": "string?",    // required when action == "updatePlist" – e.g. "CFBundleIdentifier" or "NSAppTransportSecurity.NSAllowsArbitraryLoads"\n' +
+            '      "plistValue": "string?",      // new value when action == "updatePlist"\n' +
+            '      "reason": "string"            // short note on why this file was targeted\n' +
             '    }\n' +
             '  ]\n' +
             '}\n' +
+            "You may assume some file content is provided in `textSamples` – use those snippets to choose correct plist keys or script files.\n" +
             "Only include operations that are clearly helpful for the user's request.\n" +
             "Prefer targeting obvious candidates (e.g. background images named like 'background', 'bg', 'wallpaper', etc.).\n" +
-            "Use replaceImage when the user clearly wants a visual change (e.g. changing or removing backgrounds), and keep the same file path.\n",
+            "Use replaceImage when the user clearly wants a visual change (e.g. changing or removing backgrounds), and keep the same file path.\n" +
+            'Use updatePlist for things like changing bundle IDs, display names, or other Info.plist-style keys.\n',
         },
         {
           role: "user",
           content: JSON.stringify({
             prompt,
             files: fileSummaries,
+            textSamples,
           }),
         },
       ],
@@ -730,7 +829,10 @@ async function runAiModification() {
           currentZip.remove(path);
           appliedCount += 1;
         }
-      } else if (op.action === "replaceImage" && typeof op.imagePrompt === "string") {
+      } else if (
+        op.action === "replaceImage" &&
+        typeof op.imagePrompt === "string"
+      ) {
         try {
           const didReplace = await replaceImageInZipOrNested(
             currentZip,
@@ -742,6 +844,24 @@ async function runAiModification() {
           }
         } catch (imageErr) {
           console.error("Failed to replace image via AI for", path, imageErr);
+        }
+      } else if (
+        op.action === "updatePlist" &&
+        typeof op.plistKeyPath === "string" &&
+        typeof op.plistValue === "string"
+      ) {
+        try {
+          const didUpdate = await updatePlistFileInZip(
+            currentZip,
+            path,
+            op.plistKeyPath,
+            op.plistValue
+          );
+          if (didUpdate) {
+            appliedCount += 1;
+          }
+        } catch (plistErr) {
+          console.error("Failed to apply plist update via AI for", path, plistErr);
         }
       }
     }
