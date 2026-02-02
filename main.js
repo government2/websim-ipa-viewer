@@ -541,6 +541,100 @@ async function buildNewAppWithAi(prompt) {
   }
 }
 
+async function generateImageBytesFromPrompt(prompt) {
+  try {
+    const imageResult = await websim.imageGen({
+      prompt,
+      transparent: false,
+    });
+    if (!imageResult || !imageResult.url) return null;
+    const response = await fetch(imageResult.url);
+    const blob = await response.blob();
+    const arrayBuffer = await blob.arrayBuffer();
+    return new Uint8Array(arrayBuffer);
+  } catch (err) {
+    console.error("Failed to generate image from prompt", err);
+    return null;
+  }
+}
+
+// Try to replace an image either directly in the main ZIP or inside nested ZIPs
+// whose paths mention "sharedassets" or "resources".
+async function replaceImageInZipOrNested(zip, path, imagePrompt) {
+  if (!zip || !path || !imagePrompt) return false;
+
+  // 1) Try direct replacement first in the main IPA ZIP
+  const directEntry = zip.file(path);
+  if (directEntry) {
+    const bytes = await generateImageBytesFromPrompt(imagePrompt);
+    if (!bytes) return false;
+    zip.file(path, bytes);
+    return true;
+  }
+
+  // 2) Look inside nested archives with "sharedassets" or "resources" in their path
+  const targetBase = path.split("/").pop().toLowerCase();
+
+  const candidateContainers = [];
+  zip.forEach((relPath, zipEntry) => {
+    if (zipEntry.dir) return;
+    const lower = relPath.toLowerCase();
+    if (
+      (lower.includes("sharedassets") || lower.includes("resources")) &&
+      lower.endsWith(".zip")
+    ) {
+      candidateContainers.push(relPath);
+    }
+  });
+
+  if (!candidateContainers.length) {
+    return false;
+  }
+
+  for (const containerPath of candidateContainers) {
+    try {
+      const containerEntry = zip.file(containerPath);
+      if (!containerEntry) continue;
+
+      const containerBuffer = await containerEntry.async("arraybuffer");
+      const nestedZip = await JSZip.loadAsync(containerBuffer);
+
+      // Find file inside nested ZIP with matching basename
+      let targetPathInNested = null;
+      nestedZip.forEach((innerPath, innerEntry) => {
+        if (innerEntry.dir) return;
+        const base = innerPath.split("/").pop().toLowerCase();
+        if (base === targetBase) {
+          targetPathInNested = innerPath;
+        }
+      });
+
+      if (!targetPathInNested) {
+        continue;
+      }
+
+      const bytes = await generateImageBytesFromPrompt(imagePrompt);
+      if (!bytes) continue;
+
+      nestedZip.file(targetPathInNested, bytes);
+
+      // Re-pack nested archive and write back into parent ZIP
+      const rebuilt = await nestedZip.generateAsync({ type: "arraybuffer" });
+      zip.file(containerPath, new Uint8Array(rebuilt));
+      return true;
+    } catch (err) {
+      console.error(
+        "Failed attempting nested sharedassets/resources replacement in",
+        containerPath,
+        err
+      );
+      continue;
+    }
+  }
+
+  return false;
+}
+
 async function runAiModification() {
   if (!aiPromptInputEl) return;
   const prompt = aiPromptInputEl.value.trim();
@@ -637,28 +731,15 @@ async function runAiModification() {
           appliedCount += 1;
         }
       } else if (op.action === "replaceImage" && typeof op.imagePrompt === "string") {
-        const entry = currentZip.file(path);
-        if (!entry) continue;
-
         try {
-          // Ask websim to generate a new image for the requested replacement.
-          const imageResult = await websim.imageGen({
-            prompt: op.imagePrompt,
-            transparent: false,
-          });
-
-          if (!imageResult || !imageResult.url) {
-            continue;
+          const didReplace = await replaceImageInZipOrNested(
+            currentZip,
+            path,
+            op.imagePrompt
+          );
+          if (didReplace) {
+            appliedCount += 1;
           }
-
-          const response = await fetch(imageResult.url);
-          const blob = await response.blob();
-          const arrayBuffer = await blob.arrayBuffer();
-          const uint8 = new Uint8Array(arrayBuffer);
-
-          // Replace contents at the same path (same name & extension).
-          currentZip.file(path, uint8);
-          appliedCount += 1;
         } catch (imageErr) {
           console.error("Failed to replace image via AI for", path, imageErr);
         }
