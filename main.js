@@ -329,6 +329,8 @@ async function buildNewAppWithAi(prompt) {
             '- For classic setups, include an AppDelegate, a main.m that calls UIApplicationMain, and at least one UIViewController subclass.\n' +
             '- Use APIs that actually existed for that iOS SDK (e.g. for iOS 6 use pre-Auto Layout-era patterns or very early Auto Layout, avoid modern classes like UIStackView or UIScene).\n' +
             '\n' +
+            'Remember that Objective-C extends C with Smalltalk-style message passing and a dynamic runtime: you freely mix C functions/structs with Objective-C classes and methods in the same files, you send messages like [myObject sayHello], and the runtime handles object creation, message dispatch, introspection, and ARC-managed memory at runtime; write your example code in that idiomatic style, using properties, categories, protocols, and fast enumeration where natural, as you would in a real Cocoa Touch (UIKit + Foundation) project.\n' +
+            '\n' +
             'You MUST consider deployment target and CPU architecture when choosing APIs (but always stay in Objective-C):\n' +
             '- For minOS <= 7.0: use Objective-C + UIKit only, avoid Swift and modern APIs.\n' +
             '- For 7.1 <= minOS < 11.0: use Objective-C with APIs that existed in those OS versions; do not use Swift.\n' +
