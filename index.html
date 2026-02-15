@@ -19,6 +19,23 @@
 <body>
   <div id="app">
     <div class="top-bar">
+      <div class="cabinet-tabs">
+        <button
+          id="ipaTabBtn"
+          class="cabinet-tab-button active"
+          type="button"
+        >
+          IPA Viewer
+        </button>
+        <button
+          id="blobsTabBtn"
+          class="cabinet-tab-button"
+          type="button"
+        >
+          Cydia Blobs
+        </button>
+      </div>
+
       <label class="file-button">
         <input id="fileInput" type="file" accept=".ipa" />
         <span>Select IPA</span>
@@ -26,111 +43,149 @@
       <span id="fileName" class="file-name"></span>
     </div>
 
-    <div class="content">
-      <section class="info-panel">
-        <div class="app-header">
-          <img id="appIcon" class="app-icon" alt="" />
-        </div>
-        <div class="info-row">
-          <span class="info-label">Bundle ID</span>
-          <span id="bundleId" class="info-value">&mdash;</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">App Name</span>
-          <span id="bundleName" class="info-value">&mdash;</span>
-          <input
-            id="bundleNameInput"
-            class="info-value-input"
-            type="text"
-            style="display: none"
-          />
-        </div>
-        <div class="info-row">
-          <span class="info-label">Version</span>
-          <span id="version" class="info-value">&mdash;</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Build</span>
-          <span id="build" class="info-value">&mdash;</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Store Version ID</span>
-          <span id="softwareVersionExternalId" class="info-value">&mdash;</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Minimum iOS</span>
-          <span id="minIos" class="info-value">&mdash;</span>
-          <input
-            id="minIosInput"
-            class="info-value-input"
-            type="text"
-            style="display: none"
-          />
-        </div>
-        <div class="info-row">
-          <span class="info-label">32 Bit Compatibility</span>
-          <span id="compat32bit" class="info-value">&mdash;</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Devices</span>
-          <span id="devices" class="info-value">&mdash;</span>
-        </div>
-
-        <div class="ai-panel">
-          <div class="ai-header-row">
-            <span class="ai-label">AI edit (early access)</span>
-            <span class="ai-note">Describe changes you want to files</span>
+    <div id="ipaPanel" class="panel panel-active">
+      <div class="content">
+        <section class="info-panel">
+          <div class="app-header">
+            <img id="appIcon" class="app-icon" alt="" />
           </div>
-          <textarea
-            id="aiPromptInput"
-            class="ai-textarea"
-            rows="2"
-            placeholder="Example: Remove Flappy Bird background images"
-          ></textarea>
-          <button id="aiRunBtn" class="chip-button ai-button" type="button">
-            Run AI Edit
-          </button>
-        </div>
-      </section>
-
-      <section class="files-panel">
-        <div class="files-header">
-          <div class="files-header-left">
-            <span class="files-title">Contents</span>
-            <span id="fileCount" class="files-count"></span>
+          <div class="info-row">
+            <span class="info-label">Bundle ID</span>
+            <span id="bundleId" class="info-value">&mdash;</span>
           </div>
-          <div class="files-header-right">
-            <button id="modifyToggle" class="chip-button" type="button">
-              Modify
+          <div class="info-row">
+            <span class="info-label">App Name</span>
+            <span id="bundleName" class="info-value">&mdash;</span>
+            <input
+              id="bundleNameInput"
+              class="info-value-input"
+              type="text"
+              style="display: none"
+            />
+          </div>
+          <div class="info-row">
+            <span class="info-label">Version</span>
+            <span id="version" class="info-value">&mdash;</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Build</span>
+            <span id="build" class="info-value">&mdash;</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Store Version ID</span>
+            <span id="softwareVersionExternalId" class="info-value"
+              >&mdash;</span
+            >
+          </div>
+          <div class="info-row">
+            <span class="info-label">Minimum iOS</span>
+            <span id="minIos" class="info-value">&mdash;</span>
+            <input
+              id="minIosInput"
+              class="info-value-input"
+              type="text"
+              style="display: none"
+            />
+          </div>
+          <div class="info-row">
+            <span class="info-label">32 Bit Compatibility</span>
+            <span id="compat32bit" class="info-value">&mdash;</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Devices</span>
+            <span id="devices" class="info-value">&mdash;</span>
+          </div>
+
+          <div class="ai-panel">
+            <div class="ai-header-row">
+              <span class="ai-label">AI edit (early access)</span>
+              <span class="ai-note">Describe changes you want to files</span>
+            </div>
+            <textarea
+              id="aiPromptInput"
+              class="ai-textarea"
+              rows="2"
+              placeholder="Example: Remove Flappy Bird background images"
+            ></textarea>
+            <button id="aiRunBtn" class="chip-button ai-button" type="button">
+              Run AI Edit
             </button>
-            <label class="plists-toggle">
-              <input id="showPlistsOnly" type="checkbox" />
-              <span>Show Plists Only</span>
-            </label>
-            <label class="plists-toggle">
-              <input id="showCafOnly" type="checkbox" />
-              <span>Show Caf files only</span>
-            </label>
-            <label class="plists-toggle">
-              <input id="showPngOnly" type="checkbox" />
-              <span>Show Pngs only</span>
-            </label>
           </div>
-        </div>
-        <div id="filesList" class="files-list"></div>
-      </section>
+        </section>
+
+        <section class="files-panel">
+          <div class="files-header">
+            <div class="files-header-left">
+              <span class="files-title">Contents</span>
+              <span id="fileCount" class="files-count"></span>
+            </div>
+            <div class="files-header-right">
+              <button id="modifyToggle" class="chip-button" type="button">
+                Modify
+              </button>
+              <label class="plists-toggle">
+                <input id="showPlistsOnly" type="checkbox" />
+                <span>Show Plists Only</span>
+              </label>
+              <label class="plists-toggle">
+                <input id="showCafOnly" type="checkbox" />
+                <span>Show Caf files only</span>
+              </label>
+              <label class="plists-toggle">
+                <input id="showPngOnly" type="checkbox" />
+                <span>Show Pngs only</span>
+              </label>
+            </div>
+          </div>
+          <div id="filesList" class="files-list"></div>
+        </section>
+      </div>
+
+      <div class="bottom-bar">
+        <div id="status" class="status"></div>
+        <button
+          id="downloadBtn"
+          class="chip-button primary"
+          type="button"
+          style="display: none"
+        >
+          Download
+        </button>
+      </div>
     </div>
 
-    <div class="bottom-bar">
-      <div id="status" class="status"></div>
-      <button
-        id="downloadBtn"
-        class="chip-button primary"
-        type="button"
-        style="display: none"
-      >
-        Download
-      </button>
+    <div id="blobsPanel" class="panel panel-hidden">
+      <section class="blobs-panel">
+        <div class="blobs-header">
+          <div class="blobs-title">Cydia / TSS Blobs Lookup</div>
+          <div class="blobs-subtitle">
+            Enter your device ECID to query Saurik's TSS server for saved blobs.
+          </div>
+        </div>
+        <div class="blobs-form">
+          <input
+            id="ecidInput"
+            class="blobs-input"
+            type="text"
+            inputmode="numeric"
+            autocomplete="off"
+            placeholder="Enter ECID (hex or decimal)"
+          />
+          <button
+            id="blobsCheckBtn"
+            class="chip-button primary blobs-check-button"
+            type="button"
+          >
+            Check Blobs
+          </button>
+        </div>
+        <div class="blobs-result-container">
+          <pre id="blobsResult" class="blobs-result"></pre>
+        </div>
+      </section>
+      <div class="bottom-bar">
+        <div id="blobsStatus" class="status"></div>
+      </div>
     </div>
   </div>
 

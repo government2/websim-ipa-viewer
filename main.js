@@ -1165,3 +1165,117 @@ fileInput.addEventListener("change", async (event) => {
     statusEl.textContent = "Failed to read IPA";
   }
 });
+
+// Tab + Cydia blobs logic
+const ipaTabBtn = document.getElementById("ipaTabBtn");
+const blobsTabBtn = document.getElementById("blobsTabBtn");
+const ipaPanelEl = document.getElementById("ipaPanel");
+const blobsPanelEl = document.getElementById("blobsPanel");
+const ecidInputEl = document.getElementById("ecidInput");
+const blobsCheckBtnEl = document.getElementById("blobsCheckBtn");
+const blobsResultEl = document.getElementById("blobsResult");
+const blobsStatusEl = document.getElementById("blobsStatus");
+
+function showIpaPanel() {
+  if (ipaTabBtn) ipaTabBtn.classList.add("active");
+  if (blobsTabBtn) blobsTabBtn.classList.remove("active");
+  if (ipaPanelEl) {
+    ipaPanelEl.classList.add("panel-active");
+    ipaPanelEl.classList.remove("panel-hidden");
+  }
+  if (blobsPanelEl) {
+    blobsPanelEl.classList.add("panel-hidden");
+    blobsPanelEl.classList.remove("panel-active");
+  }
+}
+
+function showBlobsPanel() {
+  if (ipaTabBtn) ipaTabBtn.classList.remove("active");
+  if (blobsTabBtn) blobsTabBtn.classList.add("active");
+  if (ipaPanelEl) {
+    ipaPanelEl.classList.add("panel-hidden");
+    ipaPanelEl.classList.remove("panel-active");
+  }
+  if (blobsPanelEl) {
+    blobsPanelEl.classList.add("panel-active");
+    blobsPanelEl.classList.remove("panel-hidden");
+  }
+}
+
+if (ipaTabBtn) {
+  ipaTabBtn.addEventListener("click", () => {
+    showIpaPanel();
+  });
+}
+
+if (blobsTabBtn) {
+  blobsTabBtn.addEventListener("click", () => {
+    showBlobsPanel();
+  });
+}
+
+async function fetchCydiaBlobs(ecidRaw) {
+  if (!ecidRaw) return;
+
+  const ecid = ecidRaw.trim();
+  if (!ecid) return;
+
+  if (blobsCheckBtnEl) {
+    blobsCheckBtnEl.disabled = true;
+  }
+  if (blobsStatusEl) {
+    blobsStatusEl.textContent = "Checking Cydia / TSS for saved blobs…";
+  }
+  if (blobsResultEl) {
+    blobsResultEl.textContent = "";
+  }
+
+  try {
+    const url = `https://cydia.saurik.com/tss@home/api/check/${encodeURIComponent(
+      ecid
+    )}`;
+    const response = await fetch(url, {
+      method: "GET",
+    });
+
+    if (!response.ok) {
+      if (blobsStatusEl) {
+        blobsStatusEl.textContent = `Request failed (${response.status})`;
+      }
+      return;
+    }
+
+    const text = await response.text();
+    if (blobsResultEl) {
+      blobsResultEl.textContent = text || "(Empty response)";
+    }
+    if (blobsStatusEl) {
+      blobsStatusEl.textContent = "Cydia / TSS response loaded.";
+    }
+  } catch (err) {
+    console.error("Failed to check Cydia blobs", err);
+    if (blobsStatusEl) {
+      blobsStatusEl.textContent = "Failed to contact Cydia / TSS server.";
+    }
+  } finally {
+    if (blobsCheckBtnEl) {
+      blobsCheckBtnEl.disabled = false;
+    }
+  }
+}
+
+if (blobsCheckBtnEl && ecidInputEl) {
+  blobsCheckBtnEl.addEventListener("click", () => {
+    fetchCydiaBlobs(ecidInputEl.value);
+  });
+
+  ecidInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      fetchCydiaBlobs(ecidInputEl.value);
+    }
+  });
+}
+
+// Ensure IPA panel is visible on load
+showIpaPanel();
