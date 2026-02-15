@@ -1305,33 +1305,70 @@ async function fetchCydiaBlobs(ecidRaw, deviceTypeRaw) {
       "Checking Cydia / TSS for saved blobs across iOS 4.x–7.x…";
   }
   if (blobsResultEl) {
-    blobsResultEl.textContent = "";
+    blobsResultEl.innerHTML = "";
   }
 
-  const lines = [];
-  lines.push(
-    `Device: ${deviceType} (input: "${deviceTypeRaw}")`,
-    `ECID: ${ecid}`,
-    "",
-    "Using Saurik's TSS server with tsschecker-style parameters:",
-    '  --server-url "http://cydia.saurik.com/TSS/controller?action=2/"',
-    '  -s -g 0x1111111111111111',
-    "",
-    "Per-build status:"
-  );
+  const headerCard = document.createElement("div");
+  headerCard.className = "blob-card";
+  const headerTitle = document.createElement("div");
+  headerTitle.className = "blob-card-header";
+  const headerLeft = document.createElement("div");
+  headerLeft.className = "blob-card-version";
+  headerLeft.textContent = `Device: ${deviceType} · ECID: ${ecid}`;
+  const headerRight = document.createElement("div");
+  headerRight.className = "blob-card-build";
+  headerRight.textContent = "Cydia TSS (legacy iOS 4.x–7.x)";
+  headerTitle.appendChild(headerLeft);
+  headerTitle.appendChild(headerRight);
+  headerCard.appendChild(headerTitle);
+  if (blobsResultEl) {
+    blobsResultEl.appendChild(headerCard);
+  }
+
+  const tasks = [];
 
   for (const { version, build } of LEGACY_IOS_BUILDS) {
-    const cmd =
-      `tsschecker -d ${deviceType} -e ${ecid} ` +
-      `--server-url "http://cydia.saurik.com/TSS/controller?action=2/" ` +
-      `-s -g 0x1111111111111111 --buildid ${build}`;
+    const card = document.createElement("div");
+    card.className = "blob-card";
 
-    lines.push("");
-    lines.push(`iOS ${version} (${build})`);
-    lines.push(`  ${cmd}`);
+    const header = document.createElement("div");
+    header.className = "blob-card-header";
 
-    // Best-effort HTTP call; may be blocked by CORS or server behavior.
-    try {
+    const versionEl = document.createElement("div");
+    versionEl.className = "blob-card-version";
+    versionEl.textContent = `iOS ${version}`;
+
+    const buildEl = document.createElement("div");
+    buildEl.className = "blob-card-build";
+    buildEl.textContent = build;
+
+    header.appendChild(versionEl);
+    header.appendChild(buildEl);
+
+    const statusRow = document.createElement("div");
+    statusRow.className = "blob-card-status-row";
+
+    const statusBadge = document.createElement("div");
+    statusBadge.className = "blob-card-status checking";
+    statusBadge.textContent = "Checking…";
+
+    const downloadBtn = document.createElement("button");
+    downloadBtn.type = "button";
+    downloadBtn.className = "blob-card-download-btn";
+    downloadBtn.textContent = "Download";
+    downloadBtn.disabled = true;
+
+    statusRow.appendChild(statusBadge);
+    statusRow.appendChild(downloadBtn);
+
+    card.appendChild(header);
+    card.appendChild(statusRow);
+
+    if (blobsResultEl) {
+      blobsResultEl.appendChild(card);
+    }
+
+    const task = (async () => {
       const url =
         `https://cydia.saurik.com/TSS/controller?action=2&buildid=${encodeURIComponent(
           build
@@ -1339,38 +1376,74 @@ async function fetchCydiaBlobs(ecidRaw, deviceTypeRaw) {
         `&ecid=${encodeURIComponent(ecid)}` +
         `&device=${encodeURIComponent(deviceType)}`;
 
-      const resp = await fetch(url, { method: "GET" }).catch((e) => {
-        console.warn("TSS fetch error", e);
-        return null;
-      });
+      try {
+        const resp = await fetch(url, { method: "GET" }).catch((e) => {
+          console.warn("TSS fetch error", e);
+          return null;
+        });
 
-      if (!resp) {
-        lines.push("  Result: failed (network/CORS error, see console).");
-      } else if (!resp.ok) {
-        lines.push(
-          `  Result: HTTP ${resp.status} (no blob or server error visible to browser).`
-        );
-      } else {
+        if (!resp) {
+          statusBadge.textContent = "Error contacting server";
+          statusBadge.className = "blob-card-status error";
+          downloadBtn.disabled = true;
+          return;
+        }
+
+        if (!resp.ok) {
+          statusBadge.textContent = "Not Found";
+          statusBadge.className = "blob-card-status not-found";
+          downloadBtn.disabled = true;
+          return;
+        }
+
         const text = await resp.text();
         const hasData = text && text.trim().length > 0;
-        if (hasData) {
-          lines.push("  Result: response received from TSS server.");
-          // Do not attempt heavy parsing; just show a short preview.
-          const preview = text.slice(0, 280).replace(/\s+/g, " ").trim();
-          lines.push(`  Preview: ${preview || "(non-printable/empty)"}`);
-        } else {
-          lines.push("  Result: empty response from TSS server.");
+
+        if (!hasData) {
+          statusBadge.textContent = "Not Found";
+          statusBadge.className = "blob-card-status not-found";
+          downloadBtn.disabled = true;
+          return;
         }
+
+        statusBadge.textContent = "Blobs Found";
+        statusBadge.className = "blob-card-status found";
+        downloadBtn.disabled = false;
+
+        downloadBtn.onclick = async () => {
+          try {
+            // Re-fetch for download to avoid reusing possibly truncated preview data.
+            const downloadResp = await fetch(url, { method: "GET" });
+            if (!downloadResp.ok) {
+              console.error("Download failed for", build, downloadResp.status);
+              return;
+            }
+            const blobData = await downloadResp.blob();
+            const blobUrl = URL.createObjectURL(blobData);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = `${ecid}-${deviceType}-${build}.shsh`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(blobUrl);
+          } catch (e) {
+            console.error("Failed to download blobs for", build, e);
+          }
+        };
+      } catch (err) {
+        console.error("Failed to check build", build, err);
+        statusBadge.textContent = "Error";
+        statusBadge.className = "blob-card-status error";
+        downloadBtn.disabled = true;
       }
-    } catch (err) {
-      console.error("Failed to check build", build, err);
-      lines.push("  Result: error while contacting TSS server (see console).");
-    }
+    })();
+
+    tasks.push(task);
   }
 
-  if (blobsResultEl) {
-    blobsResultEl.textContent = lines.join("\n");
-  }
+  await Promise.all(tasks);
+
   if (blobsStatusEl) {
     blobsStatusEl.textContent =
       "Finished checking legacy builds on Cydia / TSS server.";
