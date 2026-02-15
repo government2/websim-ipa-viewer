@@ -1172,6 +1172,7 @@ const blobsTabBtn = document.getElementById("blobsTabBtn");
 const ipaPanelEl = document.getElementById("ipaPanel");
 const blobsPanelEl = document.getElementById("blobsPanel");
 const ecidInputEl = document.getElementById("ecidInput");
+const deviceTypeInputEl = document.getElementById("deviceTypeInput");
 const blobsCheckBtnEl = document.getElementById("blobsCheckBtn");
 const blobsResultEl = document.getElementById("blobsResult");
 const blobsStatusEl = document.getElementById("blobsStatus");
