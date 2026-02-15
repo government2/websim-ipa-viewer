@@ -1215,65 +1215,188 @@ if (blobsTabBtn) {
   });
 }
 
-async function fetchCydiaBlobs(ecidRaw) {
-  if (!ecidRaw) return;
+function normalizeDeviceType(raw) {
+  if (!raw) return "";
+  let dt = raw.trim();
 
-  const ecid = ecidRaw.trim();
-  if (!ecid) return;
+  // If user enters short form like "3,1", map to a full identifier.
+  const shortMap = {
+    "1,1": "iPhone1,1", // iPhone
+    "1,2": "iPhone1,2", // iPhone 3G
+    "2,1": "iPhone2,1", // iPhone 3GS
+    "3,1": "iPhone3,1", // iPhone 4 (GSM)
+    "3,2": "iPhone3,2", // iPhone 4 (Rev A)
+    "3,3": "iPhone3,3", // iPhone 4 (CDMA)
+    "4,1": "iPhone4,1", // iPhone 4S
+    "5,1": "iPhone5,1", // iPhone 5 (GSM)
+    "5,2": "iPhone5,2", // iPhone 5 (Global)
+    "5,3": "iPhone5,3", // iPhone 5c (GSM)
+    "5,4": "iPhone5,4", // iPhone 5c (Global)
+    "6,1": "iPhone6,1", // iPhone 5s (GSM)
+    "6,2": "iPhone6,2", // iPhone 5s (Global)
+  };
+
+  if (shortMap[dt]) {
+    return shortMap[dt];
+  }
+
+  // If it looks like just "3,1" and not in map, assume iPhone prefix.
+  if (/^\d+,\d+$/.test(dt)) {
+    return "iPhone" + dt;
+  }
+
+  return dt;
+}
+
+const LEGACY_IOS_BUILDS = [
+  // iOS 4.x
+  { version: "4.0", build: "8A293" },
+  { version: "4.0.1", build: "8A306" },
+  { version: "4.0.2", build: "8A400" },
+  { version: "4.1", build: "8B117" }, // 8B118 for iPod touch 4G
+  { version: "4.2.1", build: "8C148" }, // 8E600 for iPhone 4 CDMA
+  { version: "4.3", build: "8F190" }, // 8F191 for iPad 2
+  { version: "4.3.1", build: "8G4" },
+  { version: "4.3.2", build: "8H7" }, // 8H8 for iPad 2
+  { version: "4.3.3", build: "8J2" },
+  { version: "4.3.4", build: "8K2" },
+  { version: "4.3.5", build: "8L1" },
+
+  // iOS 5.x
+  { version: "5.0", build: "9A334" },
+  { version: "5.0.1", build: "9A405" },
+  { version: "5.1", build: "9B176" },
+  { version: "5.1.1", build: "9B206" },
+
+  // iOS 6.x
+  { version: "6.0", build: "10A403" },
+  { version: "6.0.1", build: "10A523" },
+  { version: "6.0.2", build: "10A551" },
+  { version: "6.1", build: "10B141" },
+  { version: "6.1.2", build: "10B146" },
+  { version: "6.1.3", build: "10B329" },
+  { version: "6.1.4", build: "10B350" },
+  { version: "6.1.5", build: "10B400" },
+  { version: "6.1.6", build: "10B500" },
+
+  // iOS 7.x
+  { version: "7.0", build: "11A465" },
+  { version: "7.0.1", build: "11A470a" },
+  { version: "7.0.2", build: "11A501" },
+  { version: "7.0.3", build: "11B511" },
+  { version: "7.0.4", build: "11B554a" },
+  { version: "7.0.5", build: "11B601" },
+  { version: "7.0.6", build: "11B651" },
+  { version: "7.1", build: "11D167" },
+  { version: "7.1.1", build: "11D201" },
+  { version: "7.1.2", build: "11D257" },
+];
+
+async function fetchCydiaBlobs(ecidRaw, deviceTypeRaw) {
+  const ecid = (ecidRaw || "").trim();
+  const deviceType = normalizeDeviceType(deviceTypeRaw || "");
+  if (!ecid || !deviceType) return;
 
   if (blobsCheckBtnEl) {
     blobsCheckBtnEl.disabled = true;
   }
   if (blobsStatusEl) {
-    blobsStatusEl.textContent = "Checking Cydia / TSS for saved blobs…";
+    blobsStatusEl.textContent =
+      "Checking Cydia / TSS for saved blobs across iOS 4.x–7.x…";
   }
   if (blobsResultEl) {
     blobsResultEl.textContent = "";
   }
 
-  try {
-    const url = `https://cydia.saurik.com/tss@home/api/check/${encodeURIComponent(
-      ecid
-    )}`;
-    const response = await fetch(url, {
-      method: "GET",
-    });
+  const lines = [];
+  lines.push(
+    `Device: ${deviceType} (input: "${deviceTypeRaw}")`,
+    `ECID: ${ecid}`,
+    "",
+    "Using Saurik's TSS server with tsschecker-style parameters:",
+    '  --server-url "http://cydia.saurik.com/TSS/controller?action=2/"',
+    '  -s -g 0x1111111111111111',
+    "",
+    "Per-build status:"
+  );
 
-    if (!response.ok) {
-      if (blobsStatusEl) {
-        blobsStatusEl.textContent = `Request failed (${response.status})`;
+  for (const { version, build } of LEGACY_IOS_BUILDS) {
+    const cmd =
+      `tsschecker -d ${deviceType} -e ${ecid} ` +
+      `--server-url "http://cydia.saurik.com/TSS/controller?action=2/" ` +
+      `-s -g 0x1111111111111111 --buildid ${build}`;
+
+    lines.push("");
+    lines.push(`iOS ${version} (${build})`);
+    lines.push(`  ${cmd}`);
+
+    // Best-effort HTTP call; may be blocked by CORS or server behavior.
+    try {
+      const url =
+        `https://cydia.saurik.com/TSS/controller?action=2&buildid=${encodeURIComponent(
+          build
+        )}` +
+        `&ecid=${encodeURIComponent(ecid)}` +
+        `&device=${encodeURIComponent(deviceType)}`;
+
+      const resp = await fetch(url, { method: "GET" }).catch((e) => {
+        console.warn("TSS fetch error", e);
+        return null;
+      });
+
+      if (!resp) {
+        lines.push("  Result: failed (network/CORS error, see console).");
+      } else if (!resp.ok) {
+        lines.push(
+          `  Result: HTTP ${resp.status} (no blob or server error visible to browser).`
+        );
+      } else {
+        const text = await resp.text();
+        const hasData = text && text.trim().length > 0;
+        if (hasData) {
+          lines.push("  Result: response received from TSS server.");
+          // Do not attempt heavy parsing; just show a short preview.
+          const preview = text.slice(0, 280).replace(/\s+/g, " ").trim();
+          lines.push(`  Preview: ${preview || "(non-printable/empty)"}`);
+        } else {
+          lines.push("  Result: empty response from TSS server.");
+        }
       }
-      return;
+    } catch (err) {
+      console.error("Failed to check build", build, err);
+      lines.push("  Result: error while contacting TSS server (see console).");
     }
+  }
 
-    const text = await response.text();
-    if (blobsResultEl) {
-      blobsResultEl.textContent = text || "(Empty response)";
-    }
-    if (blobsStatusEl) {
-      blobsStatusEl.textContent = "Cydia / TSS response loaded.";
-    }
-  } catch (err) {
-    console.error("Failed to check Cydia blobs", err);
-    if (blobsStatusEl) {
-      blobsStatusEl.textContent = "Failed to contact Cydia / TSS server.";
-    }
-  } finally {
-    if (blobsCheckBtnEl) {
-      blobsCheckBtnEl.disabled = false;
-    }
+  if (blobsResultEl) {
+    blobsResultEl.textContent = lines.join("\n");
+  }
+  if (blobsStatusEl) {
+    blobsStatusEl.textContent =
+      "Finished checking legacy builds on Cydia / TSS server.";
+  }
+
+  if (blobsCheckBtnEl) {
+    blobsCheckBtnEl.disabled = false;
   }
 }
 
-if (blobsCheckBtnEl && ecidInputEl) {
+if (blobsCheckBtnEl && ecidInputEl && deviceTypeInputEl) {
   blobsCheckBtnEl.addEventListener("click", () => {
-    fetchCydiaBlobs(ecidInputEl.value);
+    fetchCydiaBlobs(ecidInputEl.value, deviceTypeInputEl.value);
   });
 
   ecidInputEl.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      fetchCydiaBlobs(ecidInputEl.value);
+      fetchCydiaBlobs(ecidInputEl.value, deviceTypeInputEl.value);
+    }
+  });
+
+  deviceTypeInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      fetchCydiaBlobs(ecidInputEl.value, deviceTypeInputEl.value);
     }
   });
 }
