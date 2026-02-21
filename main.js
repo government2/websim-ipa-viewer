@@ -1196,6 +1196,7 @@ const injectorFileInputEl = document.getElementById("injectorFileInput");
 const injectorRunBtnEl = document.getElementById("injectorRunBtn");
 const injectorStatusEl = document.getElementById("injectorStatus");
 const injectorCurrentIpaLabelEl = document.getElementById("injectorCurrentIpaLabel");
+const injectorDownloadBtnEl = document.getElementById("injectorDownloadBtn");
 
 function showIpaPanel() {
   if (ipaTabBtn) ipaTabBtn.classList.add("active");
@@ -1615,6 +1616,44 @@ if (injectorRunBtnEl && injectorFileInputEl) {
       }
       if (injectorRunBtnEl) {
         injectorRunBtnEl.disabled = false;
+      }
+    }
+  });
+}
+
+// Download the current IPA (including any injected libraries) from the injector tab.
+if (injectorDownloadBtnEl) {
+  injectorDownloadBtnEl.addEventListener("click", async () => {
+    if (!currentZip) {
+      if (injectorStatusEl) {
+        injectorStatusEl.textContent = "Load an IPA before downloading.";
+      }
+      return;
+    }
+    if (injectorStatusEl) {
+      injectorStatusEl.textContent = "Building injected IPA…";
+    }
+    try {
+      const blob = await currentZip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const baseName =
+        currentFileName && currentFileName.toLowerCase().endsWith(".ipa")
+          ? currentFileName
+          : (currentFileName || "injected") + ".ipa";
+      a.href = url;
+      a.download = baseName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      if (injectorStatusEl) {
+        injectorStatusEl.textContent = "Injected IPA downloaded.";
+      }
+    } catch (e) {
+      console.error("Failed to build injected IPA", e);
+      if (injectorStatusEl) {
+        injectorStatusEl.textContent = "Failed to build injected IPA.";
       }
     }
   });
