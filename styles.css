@@ -544,3 +544,55 @@ body {
   opacity: 0.6;
   cursor: default;
 }
+
+/* Deb / Dylib injector panel styling */
+.inject-panel {
+  flex: 1;
+  background: #181818;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.inject-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.inject-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inject-subtitle {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+.inject-current-ipa {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.inject-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.inject-file-button {
+  flex: 1;
+}
+
+.inject-run-button {
+  white-space: nowrap;
+}
+
+.inject-note {
+  font-size: 10px;
+  opacity: 0.6;
+}

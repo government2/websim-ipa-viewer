@@ -504,6 +504,9 @@ async function buildNewAppWithAi(prompt) {
     allEntries = entries || [];
     currentFileName = `${appName.replace(/\s+/g, "") || "ai-app"}.ipa`;
     fileNameEl.textContent = currentFileName;
+    if (injectorCurrentIpaLabelEl) {
+      injectorCurrentIpaLabelEl.textContent = currentFileName;
+    }
 
     // Show icon if available
     if (appIconEl) {
@@ -1113,11 +1116,17 @@ fileInput.addEventListener("change", async (event) => {
 
   if (!file) {
     fileNameEl.textContent = "";
+    if (injectorCurrentIpaLabelEl) {
+      injectorCurrentIpaLabelEl.textContent = "None loaded";
+    }
     return;
   }
 
   currentFileName = file.name;
   fileNameEl.textContent = file.name;
+  if (injectorCurrentIpaLabelEl) {
+    injectorCurrentIpaLabelEl.textContent = currentFileName;
+  }
   statusEl.textContent = "Reading IPA…";
 
   try {
@@ -1127,6 +1136,10 @@ fileInput.addEventListener("change", async (event) => {
 
     currentInfo = info || null;
     currentZip = zip || null;
+
+    if (injectorCurrentIpaLabelEl) {
+      injectorCurrentIpaLabelEl.textContent = currentFileName || "Unknown IPA";
+    }
 
     if (appIconEl) {
       if (currentInfo && currentInfo.iconPath && currentZip) {
@@ -1169,17 +1182,25 @@ fileInput.addEventListener("change", async (event) => {
 // Tab + Cydia blobs logic
 const ipaTabBtn = document.getElementById("ipaTabBtn");
 const blobsTabBtn = document.getElementById("blobsTabBtn");
+const injectorTabBtn = document.getElementById("injectorTabBtn");
 const ipaPanelEl = document.getElementById("ipaPanel");
 const blobsPanelEl = document.getElementById("blobsPanel");
+const injectorPanelEl = document.getElementById("injectorPanel");
 const ecidInputEl = document.getElementById("ecidInput");
 const deviceTypeInputEl = document.getElementById("deviceTypeInput");
 const blobsCheckBtnEl = document.getElementById("blobsCheckBtn");
 const blobsResultEl = document.getElementById("blobsResult");
 const blobsStatusEl = document.getElementById("blobsStatus");
 
+const injectorFileInputEl = document.getElementById("injectorFileInput");
+const injectorRunBtnEl = document.getElementById("injectorRunBtn");
+const injectorStatusEl = document.getElementById("injectorStatus");
+const injectorCurrentIpaLabelEl = document.getElementById("injectorCurrentIpaLabel");
+
 function showIpaPanel() {
   if (ipaTabBtn) ipaTabBtn.classList.add("active");
   if (blobsTabBtn) blobsTabBtn.classList.remove("active");
+  if (injectorTabBtn) injectorTabBtn.classList.remove("active");
   if (ipaPanelEl) {
     ipaPanelEl.classList.add("panel-active");
     ipaPanelEl.classList.remove("panel-hidden");
@@ -1188,11 +1209,16 @@ function showIpaPanel() {
     blobsPanelEl.classList.add("panel-hidden");
     blobsPanelEl.classList.remove("panel-active");
   }
+  if (injectorPanelEl) {
+    injectorPanelEl.classList.add("panel-hidden");
+    injectorPanelEl.classList.remove("panel-active");
+  }
 }
 
 function showBlobsPanel() {
   if (ipaTabBtn) ipaTabBtn.classList.remove("active");
   if (blobsTabBtn) blobsTabBtn.classList.add("active");
+  if (injectorTabBtn) injectorTabBtn.classList.remove("active");
   if (ipaPanelEl) {
     ipaPanelEl.classList.add("panel-hidden");
     ipaPanelEl.classList.remove("panel-active");
@@ -1200,6 +1226,28 @@ function showBlobsPanel() {
   if (blobsPanelEl) {
     blobsPanelEl.classList.add("panel-active");
     blobsPanelEl.classList.remove("panel-hidden");
+  }
+  if (injectorPanelEl) {
+    injectorPanelEl.classList.add("panel-hidden");
+    injectorPanelEl.classList.remove("panel-active");
+  }
+}
+
+function showInjectorPanel() {
+  if (ipaTabBtn) ipaTabBtn.classList.remove("active");
+  if (blobsTabBtn) blobsTabBtn.classList.remove("active");
+  if (injectorTabBtn) injectorTabBtn.classList.add("active");
+  if (ipaPanelEl) {
+    ipaPanelEl.classList.add("panel-hidden");
+    ipaPanelEl.classList.remove("panel-active");
+  }
+  if (blobsPanelEl) {
+    blobsPanelEl.classList.add("panel-hidden");
+    blobsPanelEl.classList.remove("panel-active");
+  }
+  if (injectorPanelEl) {
+    injectorPanelEl.classList.add("panel-active");
+    injectorPanelEl.classList.remove("panel-hidden");
   }
 }
 
@@ -1212,6 +1260,12 @@ if (ipaTabBtn) {
 if (blobsTabBtn) {
   blobsTabBtn.addEventListener("click", () => {
     showBlobsPanel();
+  });
+}
+
+if (injectorTabBtn) {
+  injectorTabBtn.addEventListener("click", () => {
+    showInjectorPanel();
   });
 }
 
@@ -1470,6 +1524,98 @@ if (blobsCheckBtnEl && ecidInputEl && deviceTypeInputEl) {
     if (e.key === "Enter") {
       e.preventDefault();
       fetchCydiaBlobs(ecidInputEl.value, deviceTypeInputEl.value);
+    }
+  });
+}
+
+// Simple Deb/Dylib injector: drops the library into the app's Frameworks folder.
+// NOTE: This does NOT patch Mach-O load commands; it only injects at the bundle level.
+async function injectLibraryIntoCurrentIpa(file) {
+  if (!file) {
+    if (injectorStatusEl) {
+      injectorStatusEl.textContent = "Select a .dylib or .deb file first.";
+    }
+    return;
+  }
+
+  if (!currentZip || !currentInfo || !currentInfo.infoPlistPath) {
+    if (injectorStatusEl) {
+      injectorStatusEl.textContent =
+        "Load an IPA in the IPA Viewer tab before injecting.";
+    }
+    return;
+  }
+
+  const nameLower = file.name.toLowerCase();
+  const isDylib = nameLower.endsWith(".dylib");
+  const isDeb = nameLower.endsWith(".deb");
+
+  if (!isDylib && !isDeb) {
+    if (injectorStatusEl) {
+      injectorStatusEl.textContent = "Unsupported file type; use .dylib or .deb.";
+    }
+    return;
+  }
+
+  if (injectorRunBtnEl) {
+    injectorRunBtnEl.disabled = true;
+  }
+  if (injectorStatusEl) {
+    injectorStatusEl.textContent = "Reading library…";
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+
+  const infoPlistPath = currentInfo.infoPlistPath;
+  // Derive the .app folder path from Info.plist (e.g. Payload/App.app/Info.plist)
+  const appDirMatch = infoPlistPath.match(/^(.*\.app\/)/);
+  const appDir = appDirMatch ? appDirMatch[1] : infoPlistPath.replace(/Info\.plist$/i, "");
+  let targetPath;
+
+  if (isDylib) {
+    const frameworksDir = appDir + "Frameworks/";
+    targetPath = frameworksDir + file.name;
+    currentZip.file(targetPath, bytes);
+  } else {
+    // .deb: we can't fully unpack ar/tar in this browser-only tool,
+    // so we stash the .deb alongside the app as a helper payload.
+    const debDir = appDir + "Debs/";
+    targetPath = debDir + file.name;
+    currentZip.file(targetPath, bytes);
+  }
+
+  refreshEntriesFromZip();
+
+  if (injectorStatusEl) {
+    injectorStatusEl.textContent =
+      (isDylib
+        ? `Injected dylib into ${targetPath}. `
+        : `Added .deb into ${targetPath}. `) +
+      "Bundle updated in IPA; Mach-O load commands are not patched in this web tool.";
+  }
+
+  if (injectorRunBtnEl) {
+    injectorRunBtnEl.disabled = false;
+  }
+}
+
+if (injectorRunBtnEl && injectorFileInputEl) {
+  injectorRunBtnEl.addEventListener("click", async () => {
+    const file =
+      injectorFileInputEl.files && injectorFileInputEl.files[0]
+        ? injectorFileInputEl.files[0]
+        : null;
+    try {
+      await injectLibraryIntoCurrentIpa(file);
+    } catch (e) {
+      console.error("Injector failed", e);
+      if (injectorStatusEl) {
+        injectorStatusEl.textContent = "Injection failed.";
+      }
+      if (injectorRunBtnEl) {
+        injectorRunBtnEl.disabled = false;
+      }
     }
   });
 }

@@ -34,6 +34,13 @@
         >
           Cydia Blobs
         </button>
+        <button
+          id="injectorTabBtn"
+          class="cabinet-tab-button"
+          type="button"
+        >
+          Deb/Dylib Injector
+        </button>
       </div>
 
       <label class="file-button">
@@ -192,6 +199,43 @@
       </section>
       <div class="bottom-bar">
         <div id="blobsStatus" class="status"></div>
+      </div>
+    </div>
+
+    <div id="injectorPanel" class="panel panel-hidden">
+      <section class="inject-panel">
+        <div class="inject-header">
+          <div class="inject-title">Deb / Dylib Injector</div>
+          <div class="inject-subtitle">
+            Uses the currently loaded IPA; injects a .dylib into the app's Frameworks folder.
+          </div>
+        </div>
+        <div class="inject-current-ipa">
+          Current IPA: <span id="injectorCurrentIpaLabel">None loaded</span>
+        </div>
+        <div class="inject-form">
+          <label class="file-button inject-file-button">
+            <input
+              id="injectorFileInput"
+              type="file"
+              accept=".dylib,.deb"
+            />
+            <span>Select .dylib or .deb</span>
+          </label>
+          <button
+            id="injectorRunBtn"
+            class="chip-button primary inject-run-button"
+            type="button"
+          >
+            Inject
+          </button>
+        </div>
+        <div class="inject-note">
+          Note: This runs in the browser and only injects the library file into the bundle; it does not patch Mach-O load commands for real device loading.
+        </div>
+      </section>
+      <div class="bottom-bar">
+        <div id="injectorStatus" class="status"></div>
       </div>
     </div>
   </div>
