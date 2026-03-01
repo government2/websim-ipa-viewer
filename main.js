@@ -28,6 +28,7 @@ const softwareVersionExternalIdEl = document.getElementById(
 );
 const aiPromptInputEl = document.getElementById("aiPromptInput");
 const aiRunBtnEl = document.getElementById("aiRunBtn");
+const animationModeToggleEl = document.getElementById("animationModeToggle");
 const showPlistsOnlyEl = document.getElementById("showPlistsOnly");
 const showCafOnlyEl = document.getElementById("showCafOnly");
 const showPngOnlyEl = document.getElementById("showPngOnly");
@@ -548,11 +549,12 @@ async function buildNewAppWithAi(prompt) {
   }
 }
 
-async function generateImageBytesFromPrompt(prompt) {
+async function generateImageBytesFromPrompt(prompt, seed) {
   try {
     const imageResult = await websim.imageGen({
       prompt,
       transparent: false,
+      ...(typeof seed === "number" ? { seed } : {}),
     });
     if (!imageResult || !imageResult.url) return null;
     const response = await fetch(imageResult.url);
@@ -565,14 +567,101 @@ async function generateImageBytesFromPrompt(prompt) {
   }
 }
 
+async function generateAnimationFrameBytes(imagePrompt, frameIndex, totalFrames, baseSeed) {
+  const frameNumber = frameIndex + 1;
+  const prompt =
+    `${imagePrompt} (animation frame ${frameNumber} of ${totalFrames}, ` +
+    `same character and style, smooth sequence)`;
+  const seed = typeof baseSeed === "number" ? baseSeed + frameIndex : undefined;
+  return generateImageBytesFromPrompt(prompt, seed);
+}
+
+async function replaceAnimationSequenceInZip(zip, path, imagePrompt) {
+  if (!zip || !path || !imagePrompt) return false;
+
+  // Extract directory, prefix, numeric frame and extension from the basename
+  const lastSlash = path.lastIndexOf("/");
+  const dir = lastSlash >= 0 ? path.slice(0, lastSlash + 1) : "";
+  const basename = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+
+  const m = basename.match(/^(.*?)(\d+)(\.[^./]+)$/);
+  if (!m) {
+    return false; // Not a numbered frame file
+  }
+
+  const prefix = m[1];
+  const frameDigits = m[2];
+  const ext = m[3];
+
+  const frames = [];
+
+  zip.forEach((relPath, zipEntry) => {
+    if (zipEntry.dir) return;
+    if (!relPath.startsWith(dir)) return;
+
+    const name = relPath.slice(dir.length);
+    const match = name.match(/^(.*?)(\d+)(\.[^./]+)$/);
+    if (!match) return;
+
+    const pfx = match[1];
+    const numStr = match[2];
+    const extStr = match[3];
+
+    if (pfx !== prefix || extStr.toLowerCase() !== ext.toLowerCase()) return;
+
+    const num = parseInt(numStr, 10);
+    if (Number.isNaN(num)) return;
+
+    frames.push({ path: relPath, index: num });
+  });
+
+  if (frames.length <= 1) {
+    return false; // No real sequence, let caller fall back to single replacement
+  }
+
+  // Sort frames by their numeric index
+  frames.sort((a, b) => a.index - b.index);
+
+  const totalFrames = frames.length;
+  const baseSeed = Math.floor(Math.random() * 1_000_000_000);
+
+  for (let i = 0; i < totalFrames; i++) {
+    const frame = frames[i];
+    try {
+      const bytes = await generateAnimationFrameBytes(
+        imagePrompt,
+        i,
+        totalFrames,
+        baseSeed
+      );
+      if (!bytes) continue;
+      zip.file(frame.path, bytes);
+    } catch (err) {
+      console.error("Failed to generate animation frame for", frame.path, err);
+    }
+  }
+
+  return true;
+}
+
 // Try to replace an image either directly in the main ZIP or inside nested ZIPs
 // whose paths mention "sharedassets" or "resources".
-async function replaceImageInZipOrNested(zip, path, imagePrompt) {
+async function replaceImageInZipOrNested(zip, path, imagePrompt, animationMode) {
   if (!zip || !path || !imagePrompt) return false;
 
   // 1) Try direct replacement first in the main IPA ZIP
   const directEntry = zip.file(path);
   if (directEntry) {
+    // If Animation Mode is on, first attempt to treat this as a frame in a sequence.
+    if (animationMode) {
+      const didSequence = await replaceAnimationSequenceInZip(
+        zip,
+        path,
+        imagePrompt
+      );
+      if (didSequence) return true;
+    }
+
     const bytes = await generateImageBytesFromPrompt(imagePrompt);
     if (!bytes) return false;
     zip.file(path, bytes);
@@ -877,7 +966,8 @@ async function runAiModification() {
           const didReplace = await replaceImageInZipOrNested(
             currentZip,
             path,
-            op.imagePrompt
+            op.imagePrompt,
+            !!(animationModeToggleEl && animationModeToggleEl.checked)
           );
           if (didReplace) {
             appliedCount += 1;
