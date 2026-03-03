@@ -899,8 +899,9 @@ async function runAiModification() {
     // Collect lightweight text samples (e.g. plists, scripts) so the AI can reason
     // about their contents when deciding what to modify.
     const textSamples = [];
-    const MAX_SAMPLES = 12;
-    const MAX_CHARS = 800;
+    // Increase sample coverage so the AI sees more of the codebase and configs
+    const MAX_SAMPLES = 40;
+    const MAX_CHARS = 3000;
 
     for (const entryMeta of allEntries) {
       if (textSamples.length >= MAX_SAMPLES) break;
@@ -938,7 +939,14 @@ async function runAiModification() {
             'Your job is to decide which files to modify to satisfy the request.\n' +
             'You cannot see full file contents, only paths, sizes, type guesses, and a limited set of text snippets.\n' +
             'You may request that the host generate new image content, rewrite specific text files (code/config), or create new small text files.\n' +
-            'Think like a modder: for example, disabling Flappy Bird pipes, forcing a 9999 score, or giving Hill Climb Racing 9999 coins at start by editing the right game logic or config.\n' +
+            '\n' +
+            'Think like a game/ app modder who is willing to make educated guesses:\n' +
+            '- Interpret the user request non‑literally; treat it as a behavioral goal, not exact wording.\n' +
+            "- For example, if the user says 'I want no pipes to be generated', you look for any code that spawns obstacles, columns, pipes, or vertically spaced objects (even if they are not literally called 'pipe'), then disable that spawning logic.\n' +
+            "- If the user wants coins/score changes, look for variables, functions, or config constants related to score, coins, currency, rewards, or pickups, even under different names.\n" +
+            "- Use heuristics on file names and snippets: words like 'spawn', 'obstacle', 'column', 'tube', 'enemy', 'platform', 'cloud', etc. can be metaphors for pipes; treat anything that looks structurally similar as a candidate.\n" +
+            "- It is better to pick a plausible file and attempt an edit than to do nothing; avoid returning an empty operations list when any code/config file looks even remotely related.\n" +
+            '\n' +
             'Respond ONLY with JSON, no explanation text.\n' +
             'Use this schema:\n' +
             '{\n' +
@@ -957,12 +965,13 @@ async function runAiModification() {
             '  ]\n' +
             '}\n' +
             "You may assume some file content is provided in `textSamples` – use those snippets to choose correct plist keys or script files.\n" +
-            "Only include operations that are clearly helpful for the user's request.\n" +
+            "Only include operations that are clearly helpful for the user's request, but err on the side of attempting edits rather than returning nothing.\n" +
             "Prefer targeting obvious candidates (e.g. background images named like 'background', 'bg', 'wallpaper', etc.).\n" +
             "Use replaceImage when the user clearly wants a visual change (e.g. changing or removing backgrounds), and keep the same file path.\n" +
             "Use updatePlist for things like changing bundle IDs, display names, or other Info.plist-style keys.\n" +
             "Use editText when the user wants to change behavior/logic (e.g. disable spawning pipes, force a score/coin amount, change gameplay rules) in a specific script/code/config file.\n" +
-            "Use createTextFile only for small helper configs or scripts when truly needed; do not create large or many files.\n",
+            "Use createTextFile only for small helper configs or scripts when truly needed; do not create large or many files.\n" +
+            "When in doubt, choose at least one or two best-guess code or config files and return editText operations that push the behavior toward the user's intent.\n",
         },
         {
           role: "user",
