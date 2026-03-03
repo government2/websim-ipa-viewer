@@ -122,6 +122,30 @@
               <span>Animation Mode</span>
             </label>
           </div>
+
+          <div class="ai-search-panel">
+            <div class="ai-header-row">
+              <span class="ai-label">AI searcher</span>
+              <span class="ai-note">Search all text files (plists, scripts, configs, etc.)</span>
+            </div>
+            <div class="ai-search-row">
+              <input
+                id="aiSearchInput"
+                class="ai-search-input"
+                type="text"
+                autocomplete="off"
+                placeholder="Example: find server URLs or API endpoints"
+              />
+              <button
+                id="aiSearchBtn"
+                class="chip-button ai-button"
+                type="button"
+              >
+                Search
+              </button>
+            </div>
+            <div id="aiSearchResults" class="ai-search-results"></div>
+          </div>
         </section>
 
         <section class="files-panel">
