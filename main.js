@@ -942,7 +942,7 @@ async function runAiModification() {
             '\n' +
             'Think like a game/ app modder who is willing to make educated guesses:\n' +
             '- Interpret the user request non‑literally; treat it as a behavioral goal, not exact wording.\n' +
-            "- For example, if the user says 'I want no pipes to be generated', you look for any code that spawns obstacles, columns, pipes, or vertically spaced objects (even if they are not literally called 'pipe'), then disable that spawning logic.\n' +
+            "- For example, if the user says 'I want no pipes to be generated', you look for any code that spawns obstacles, columns, pipes, or vertically spaced objects (even if they are not literally called 'pipe'), then disable that spawning logic.\n" +
             "- If the user wants coins/score changes, look for variables, functions, or config constants related to score, coins, currency, rewards, or pickups, even under different names.\n" +
             "- Use heuristics on file names and snippets: words like 'spawn', 'obstacle', 'column', 'tube', 'enemy', 'platform', 'cloud', etc. can be metaphors for pipes; treat anything that looks structurally similar as a candidate.\n" +
             "- It is better to pick a plausible file and attempt an edit than to do nothing; avoid returning an empty operations list when any code/config file looks even remotely related.\n" +
