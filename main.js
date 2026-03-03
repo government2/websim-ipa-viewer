@@ -1015,6 +1015,265 @@ async function runAiModification() {
   }
 }
 
+// AI searcher: scans all text-like files, sends snippets + query to the model,
+// and returns a ranked list of likely matches with actions to download or view.
+async function runAiSearch() {
+  if (!aiSearchInputEl || !aiSearchResultsEl) return;
+  const query = aiSearchInputEl.value.trim();
+  if (!query) return;
+
+  if (!currentZip || !allEntries.length) {
+    statusEl.textContent = "Load an IPA before using AI searcher.";
+    return;
+  }
+
+  if (aiSearchBtnEl) {
+    aiSearchBtnEl.disabled = true;
+  }
+  statusEl.textContent = "AI searcher: scanning text files…";
+
+  // Step 1: collect text-like files and small snippets
+  const MAX_FILES = 80;
+  const MAX_SNIPPET_CHARS = 2000;
+  const MAX_FILE_SIZE_BYTES = 256 * 1024; // skip very large files
+
+  const textEntries = allEntries.filter((e) => {
+    if (e.dir) return false;
+    if (e.size && e.size > MAX_FILE_SIZE_BYTES) return false;
+    const type = guessType(e.name);
+    if (type === "plist" || type === "text") return true;
+    if (
+      /\.(plist|strings|json|xml|txt|cfg|ini|yaml|yml|js|ts|lua|php|py|m|mm|h|sh|bat|cmd)$/i.test(
+        e.name
+      )
+    ) {
+      return true;
+    }
+    return false;
+  });
+
+  const limitedEntries = textEntries.slice(0, MAX_FILES);
+  const fileSamples = [];
+
+  for (const e of limitedEntries) {
+    const entry = currentZip.file(e.name);
+    if (!entry) continue;
+    try {
+      const text = await entry.async("text");
+      fileSamples.push({
+        path: e.name,
+        snippet: text.slice(0, MAX_SNIPPET_CHARS),
+      });
+    } catch {
+      // ignore unreadable file
+    }
+  }
+
+  // Render process explanation immediately
+  aiSearchResultsEl.innerHTML = "";
+  const processBlock = document.createElement("div");
+  processBlock.className = "ai-search-process";
+  processBlock.innerHTML = `
+    <div style="font-size:11px; opacity:0.9; margin-bottom:4px; font-weight:600;">
+      What AI searcher does:
+    </div>
+    <ol style="margin:0 0 6px 16px; padding:0; font-size:10px; opacity:0.7;">
+      <li>Scans the IPA for text-like files (plists, configs, scripts, JSON, etc.).</li>
+      <li>Takes small snippets from each file so the AI can understand what they contain.</li>
+      <li>Sends your search phrase and those snippets to the AI to find anything related.</li>
+      <li>Ranks the most relevant files and lists them below with reasons.</li>
+      <li>Lets you download the file or display its full contents directly.</li>
+    </ol>
+  `;
+  aiSearchResultsEl.appendChild(processBlock);
+
+  if (!fileSamples.length) {
+    statusEl.textContent = "AI searcher: no readable text files found in this IPA.";
+    if (aiSearchBtnEl) aiSearchBtnEl.disabled = false;
+    return;
+  }
+
+  statusEl.textContent = "AI searcher: asking AI to locate relevant files…";
+
+  try {
+    const completion = await websim.chat.completions.create({
+      messages: [
+        {
+          role: "system",
+          content:
+            'You help locate files inside an iOS app bundle based on a natural language query.\n' +
+            "You are given a list of files with short text snippets from each.\n" +
+            "Your job is to pick the files that are most relevant to the user's query\n" +
+            "(for example, server URLs, configuration plists, feature flags, login/registration logic, etc.).\n" +
+            "Respond ONLY with JSON, following this schema:\n" +
+            "{\n" +
+            '  "matches": [\n' +
+            "    {\n" +
+            '      "path": "string",       // file path you think is relevant\n' +
+            '      "reason": "string",     // short explanation of why it matches\n' +
+            '      "relevance": number     // 0–1, higher means more relevant\n' +
+            "    }\n" +
+            "  ]\n" +
+            "}\n" +
+            "Only include files that you are reasonably confident about. Prefer plists or configs that clearly match the query.",
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            query,
+            files: fileSamples,
+          }),
+        },
+      ],
+      json: true,
+    });
+
+    let result;
+    try {
+      result = JSON.parse(completion.content);
+    } catch (e) {
+      console.error("AI searcher: invalid JSON", e, completion);
+      statusEl.textContent = "AI searcher failed: AI returned invalid JSON.";
+      return;
+    }
+
+    const matches = Array.isArray(result.matches) ? result.matches : [];
+    if (!matches.length) {
+      statusEl.textContent = "AI searcher: no files matched that query.";
+      const emptyMsg = document.createElement("div");
+      emptyMsg.style.fontSize = "10px";
+      emptyMsg.style.opacity = "0.7";
+      emptyMsg.textContent = "No relevant files found for that search phrase.";
+      aiSearchResultsEl.appendChild(emptyMsg);
+      return;
+    }
+
+    // Sort by relevance descending
+    matches.sort((a, b) => (b.relevance || 0) - (a.relevance || 0));
+
+    const listContainer = document.createElement("div");
+    listContainer.style.display = "flex";
+    listContainer.style.flexDirection = "column";
+    listContainer.style.gap = "6px";
+
+    for (const m of matches) {
+      if (!m || typeof m.path !== "string") continue;
+      const card = document.createElement("div");
+      card.className = "blob-card"; // reuse existing small card styling
+
+      const header = document.createElement("div");
+      header.className = "blob-card-header";
+
+      const pathEl = document.createElement("div");
+      pathEl.className = "blob-card-version";
+      pathEl.textContent = m.path;
+
+      const scoreEl = document.createElement("div");
+      scoreEl.className = "blob-card-build";
+      const score =
+        typeof m.relevance === "number"
+          ? `${Math.round(Math.max(0, Math.min(1, m.relevance)) * 100)}%`
+          : "—";
+      scoreEl.textContent = `Match: ${score}`;
+
+      header.appendChild(pathEl);
+      header.appendChild(scoreEl);
+
+      const reasonRow = document.createElement("div");
+      reasonRow.style.fontSize = "10px";
+      reasonRow.style.opacity = "0.75";
+      reasonRow.textContent = m.reason || "AI thinks this file matches your query.";
+
+      const actionsRow = document.createElement("div");
+      actionsRow.className = "blob-card-status-row";
+
+      const label = document.createElement("div");
+      label.className = "blob-card-status";
+      label.textContent = "File found";
+
+      const buttons = document.createElement("div");
+      buttons.style.display = "inline-flex";
+      buttons.style.gap = "4px";
+
+      const downloadBtn = document.createElement("button");
+      downloadBtn.type = "button";
+      downloadBtn.className = "blob-card-download-btn";
+      downloadBtn.textContent = "Download";
+
+      downloadBtn.onclick = async () => {
+        try {
+          const entry = currentZip.file(m.path);
+          if (!entry) return;
+          const blob = await entry.async("blob");
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          const baseName = m.path.split("/").pop() || "file.txt";
+          a.href = url;
+          a.download = baseName;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        } catch (e) {
+          console.error("AI searcher: download failed for", m.path, e);
+        }
+      };
+
+      const viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "blob-card-download-btn";
+      viewBtn.textContent = "Display contents";
+
+      viewBtn.onclick = async () => {
+        try {
+          const entry = currentZip.file(m.path);
+          if (!entry) return;
+          const text = await entry.async("text");
+          const preview = document.createElement("pre");
+          preview.style.marginTop = "4px";
+          preview.style.padding = "4px 6px";
+          preview.style.borderRadius = "4px";
+          preview.style.background = "#101010";
+          preview.style.maxHeight = "160px";
+          preview.style.overflow = "auto";
+          preview.style.fontSize = "9px";
+          preview.style.whiteSpace = "pre-wrap";
+          preview.textContent = text;
+          // Remove old previews on this card
+          const old = card.querySelector("pre");
+          if (old) old.remove();
+          card.appendChild(preview);
+        } catch (e) {
+          console.error("AI searcher: view failed for", m.path, e);
+        }
+      };
+
+      buttons.appendChild(downloadBtn);
+      buttons.appendChild(viewBtn);
+      actionsRow.appendChild(label);
+      actionsRow.appendChild(buttons);
+
+      card.appendChild(header);
+      card.appendChild(reasonRow);
+      card.appendChild(actionsRow);
+
+      listContainer.appendChild(card);
+    }
+
+    aiSearchResultsEl.appendChild(listContainer);
+    statusEl.textContent = `AI searcher: found ${matches.length} file${
+      matches.length === 1 ? "" : "s"
+    } that may match your query.`;
+  } catch (err) {
+    console.error("AI searcher failed", err);
+    statusEl.textContent = "AI searcher failed while querying the AI.";
+  } finally {
+    if (aiSearchBtnEl) {
+      aiSearchBtnEl.disabled = false;
+    }
+  }
+}
+
 if (showPlistsOnlyEl) {
   showPlistsOnlyEl.addEventListener("change", () => {
     applyFilterAndRender();
@@ -1036,6 +1295,21 @@ if (showPngOnlyEl) {
 if (aiRunBtnEl) {
   aiRunBtnEl.addEventListener("click", () => {
     runAiModification();
+  });
+}
+
+if (aiSearchBtnEl) {
+  aiSearchBtnEl.addEventListener("click", () => {
+    runAiSearch();
+  });
+}
+
+if (aiSearchInputEl) {
+  aiSearchInputEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      runAiSearch();
+    }
   });
 }
 
