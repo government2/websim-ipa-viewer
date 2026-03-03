@@ -828,6 +828,49 @@ async function updatePlistFileInZip(zip, path, keyPath, value) {
   }
 }
 
+// Rewrite a single text file (code, config, plist XML, etc.) using the AI.
+async function editTextFileWithAi(path, originalText, userInstruction) {
+  const instruction =
+    (userInstruction && userInstruction.trim()) ||
+    "Modify this file to satisfy the user’s high-level request for the app (e.g. tweak gameplay, scoring, or coins) while keeping it valid and syntactically correct.";
+
+  try {
+    const completion = await websim.chat.completions.create({
+      messages: [
+        {
+          role: "system",
+          content:
+            "You rewrite a single text file inside an iOS app (Objective-C, C, C++, Lua, JavaScript, JSON, plist XML, config, etc.).\n" +
+            "You are given:\n" +
+            "- file path\n" +
+            "- a high-level instruction\n" +
+            "- the current full contents of the file\n" +
+            "You must return the FULL new contents of the file after applying the instruction.\n" +
+            "Do not explain your changes.\n" +
+            "Do not wrap the result in JSON, backticks, or markup.\n" +
+            "Just output the raw file text as it should appear on disk.\n" +
+            "Preserve syntax and platform conventions (e.g. valid Objective-C for .m/.mm/.h, valid Lua for .lua, etc.).\n" +
+            "If the instruction is impossible or unsafe, make the smallest reasonable change that approximates it.",
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            path,
+            instruction,
+            originalText,
+          }),
+        },
+      ],
+    });
+
+    const newText = (completion && completion.content) || "";
+    return typeof newText === "string" ? newText : "";
+  } catch (err) {
+    console.error("editTextFileWithAi failed for", path, err);
+    return "";
+  }
+}
+
 async function runAiModification() {
   if (!aiPromptInputEl) return;
   const prompt = aiPromptInputEl.value.trim();
@@ -893,19 +936,22 @@ async function runAiModification() {
           content:
             'You receive an IPA\'s file manifest and a user request.\n' +
             'Your job is to decide which files to modify to satisfy the request.\n' +
-            'You cannot see file contents, only paths, sizes, and simple type guesses.\n' +
-            'You may also request that the host generate new image content to replace specific image files.\n' +
+            'You cannot see full file contents, only paths, sizes, type guesses, and a limited set of text snippets.\n' +
+            'You may request that the host generate new image content, rewrite specific text files (code/config), or create new small text files.\n' +
+            'Think like a modder: for example, disabling Flappy Bird pipes, forcing a 9999 score, or giving Hill Climb Racing 9999 coins at start by editing the right game logic or config.\n' +
             'Respond ONLY with JSON, no explanation text.\n' +
             'Use this schema:\n' +
             '{\n' +
             '  "operations": [\n' +
             '    {\n' +
-            '      "action": "delete" | "rename" | "replaceImage" | "updatePlist",\n' +
-            '      "path": "string",              // existing file path\n' +
-            '      "newPath": "string?",         // required when action == "rename"\n' +
+            '      "action": "delete" | "rename" | "replaceImage" | "updatePlist" | "editText" | "createTextFile",\n' +
+            '      "path": "string",              // existing file path (or suggested path for createTextFile)\n' +
+            '      "newPath": "string?",         // required when action == "rename" or action == "createTextFile"\n' +
             '      "imagePrompt": "string?",     // required when action == "replaceImage" – description of new image\n' +
             '      "plistKeyPath": "string?",    // required when action == "updatePlist" – e.g. "CFBundleIdentifier" or "NSAppTransportSecurity.NSAllowsArbitraryLoads"\n' +
             '      "plistValue": "string?",      // new value when action == "updatePlist"\n' +
+            '      "editInstruction": "string?", // required when action == "editText" – how to change that specific file\'s behavior\n' +
+            '      "newContent": "string?",      // required when action == "createTextFile" – full contents of the new file\n' +
             '      "reason": "string"            // short note on why this file was targeted\n' +
             '    }\n' +
             '  ]\n' +
@@ -914,7 +960,9 @@ async function runAiModification() {
             "Only include operations that are clearly helpful for the user's request.\n" +
             "Prefer targeting obvious candidates (e.g. background images named like 'background', 'bg', 'wallpaper', etc.).\n" +
             "Use replaceImage when the user clearly wants a visual change (e.g. changing or removing backgrounds), and keep the same file path.\n" +
-            'Use updatePlist for things like changing bundle IDs, display names, or other Info.plist-style keys.\n',
+            "Use updatePlist for things like changing bundle IDs, display names, or other Info.plist-style keys.\n" +
+            "Use editText when the user wants to change behavior/logic (e.g. disable spawning pipes, force a score/coin amount, change gameplay rules) in a specific script/code/config file.\n" +
+            "Use createTextFile only for small helper configs or scripts when truly needed; do not create large or many files.\n",
         },
         {
           role: "user",
@@ -995,6 +1043,40 @@ async function runAiModification() {
           }
         } catch (plistErr) {
           console.error("Failed to apply plist update via AI for", path, plistErr);
+        }
+      } else if (op.action === "editText") {
+        try {
+          const entry = currentZip.file(path);
+          if (!entry) {
+            continue;
+          }
+          const originalText = await entry.async("text");
+          const instruction =
+            (typeof op.editInstruction === "string" &&
+              op.editInstruction.trim()) ||
+            prompt;
+          const newText = await editTextFileWithAi(
+            path,
+            originalText,
+            instruction
+          );
+          if (newText && typeof newText === "string" && newText.length > 0) {
+            currentZip.file(path, newText);
+            appliedCount += 1;
+          }
+        } catch (editErr) {
+          console.error("Failed to apply text edit via AI for", path, editErr);
+        }
+      } else if (
+        op.action === "createTextFile" &&
+        typeof op.newPath === "string" &&
+        typeof op.newContent === "string"
+      ) {
+        try {
+          currentZip.file(op.newPath, op.newContent);
+          appliedCount += 1;
+        } catch (createErr) {
+          console.error("Failed to create text file via AI for", op.newPath, createErr);
         }
       }
     }
